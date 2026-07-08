@@ -1,0 +1,15 @@
+# Build artifacts
+app/.build/
+app/build/
+.DS_Store
+
+# Generated icon artifacts (regenerated from branding/*.svg)
+app/branding/Markha.iconset/
+app/branding/appicon-1024.png
+
+# Private development notebooks (personal paths / logs)
+tasks/
+
+# Local editor / OS cruft
+*.swp
+*~
