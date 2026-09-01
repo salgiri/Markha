@@ -26,8 +26,19 @@ enum RcloneService {
         }
         if let s = stdin { inp.fileHandleForWriting.write(Data(s.utf8)) }
         inp.fileHandleForWriting.closeFile()
-        let o = out.fileHandleForReading.readDataToEndOfFile()
-        let e = err.fileHandleForReading.readDataToEndOfFile()
+        // Drain both pipes concurrently. Reading stdout to EOF first blocks
+        // forever if the child fills the 64 KB stderr buffer while we wait.
+        var o = Data(), e = Data()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            o = out.fileHandleForReading.readDataToEndOfFile(); group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            e = err.fileHandleForReading.readDataToEndOfFile(); group.leave()
+        }
+        group.wait()
         p.waitUntilExit()
         return RcloneResult(code: p.terminationStatus,
                             stdout: String(decoding: o, as: UTF8.self),
@@ -43,6 +54,11 @@ enum RcloneService {
 
     // MARK: - Remote creation
 
+    /// Note on argv: rclone's own `config create` API takes the obscured secret
+    /// as an argument, so it is briefly visible in this process's argv. On macOS
+    /// argv is readable only by the same user (or root), and the value is
+    /// obscured rather than plaintext — but it is why the plaintext itself is
+    /// piped through stdin to `obscure` above and never placed on a command line.
     static func createPasswordRemote(name: String, backend: String,
                                      user: String, appPassword: String,
                                      extraKeys: [String]) throws {

@@ -81,17 +81,32 @@ final class ProfileRunner {
         restoreTimedPauseIfNeeded()
     }
 
+    /// Tear this profile down for good. `engine.stop()` latches a flag the run
+    /// loop checks, so a killed run cannot re-enter and spawn a fresh rclone
+    /// against a folder we are done with (or one the user just deleted).
     func stop() {
         watcher?.stop()
         timer?.invalidate(); timer = nil
         resumeTimer?.invalidate(); resumeTimer = nil
-        engine?.cancel()
+        engine?.stop()
+    }
+
+    /// Stop without blocking the main thread, for app shutdown: `stop()` waits
+    /// up to ~7s per running rclone, and launchd's ExitTimeOut is 20s total.
+    func stopAsync(completion: @escaping () -> Void) {
+        watcher?.stop()
+        timer?.invalidate(); timer = nil
+        resumeTimer?.invalidate(); resumeTimer = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.engine?.stop()
+            completion()
+        }
     }
 
     private func rescheduleTimer(interval: Int) {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(interval), repeats: true) { [weak self] _ in
-            self?.engine.syncNow()
+            self?.engine.syncNow()   // automatic: subject to the failure cool-off
         }
     }
 
@@ -133,6 +148,11 @@ final class ProfileRunner {
             }
             hadProblemSinceIdle = false
             Notifier.shared.reset(prefix: "\(id):")
+        case .retrying(let when):
+            // Already reported the underlying failure; don't notify again for
+            // the scheduled retry, just stop claiming everything is fine.
+            hadProblemSinceIdle = true
+            Logger.shared.info("[\(n)] next automatic attempt at \(when)")
         case .syncing, .paused:
             break
         }
@@ -140,7 +160,8 @@ final class ProfileRunner {
 
     // MARK: - Actions
 
-    func syncNow() { engine.syncNow() }
+    /// A person clicked Sync Now: fresh retry budget, ignores the cool-off.
+    func syncNow() { engine.syncNow(userInitiated: true) }
     func requestResync() { engine.requestResync() }
     func openFolder() { NSWorkspace.shared.open(URL(fileURLWithPath: localPath)) }
 
@@ -152,7 +173,9 @@ final class ProfileRunner {
         if nowPaused {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.engine.cancel() }
         } else {
-            engine.syncNow()
+            // Resuming is an explicit act: it must not be swallowed by a
+            // cool-off left over from before the pause.
+            engine.syncNow(userInitiated: true)
         }
         onChanged?()
     }
@@ -178,7 +201,7 @@ final class ProfileRunner {
         mutate { $0.paused = false; $0.pauseUntilEpoch = 0 }
         persist()
         Logger.shared.info("[\(name)] auto-resumed from timed pause")
-        engine.syncNow()
+        engine.syncNow(userInitiated: true)
         onChanged?()
     }
 
@@ -193,18 +216,59 @@ final class ProfileRunner {
         }
     }
 
-    func revealSkipped() {
+    // MARK: - Skipped files
+
+    /// Everything this profile could not sync, with reasons. Cheap to call —
+    /// backed by an mtime-cached read.
+    func skippedFiles() -> [SkippedFile] { snapshot().loadSkipped() }
+
+    /// How many files are currently held out of sync (what the status shows).
+    var skippedCount: Int { skippedFiles().count }
+
+    /// Reveal the given paths in Finder — or every skipped file when `paths` is
+    /// nil. Entries whose file is gone are dropped first: Finder silently
+    /// ignores missing URLs, which used to look like "it only shows one file".
+    func revealSkipped(paths: [String]? = nil) {
         let cfg = snapshot()
-        let urls = cfg.loadQuarantine().map { URL(fileURLWithPath: cfg.localPath).appendingPathComponent($0) }
-        if urls.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: cfg.localPath)) }
-        else { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+        let wanted = paths ?? skippedFiles().map { $0.path }
+        let urls = wanted
+            .map { URL(fileURLWithPath: cfg.localPath).appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        if urls.isEmpty {
+            Logger.shared.warn("[\(name)] reveal: none of the \(wanted.count) skipped file(s) still exist; opening the folder")
+            NSWorkspace.shared.open(URL(fileURLWithPath: cfg.localPath))
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
     }
 
-    func retrySkipped() {
+    /// Put files back in play: drop them from the skip list, rewrite the filters
+    /// and re-baseline. `paths == nil` retries everything.
+    func retrySkipped(paths: [String]? = nil) {
         let cfg = snapshot()
-        cfg.clearQuarantine()
+        if let paths {
+            cfg.removeSkipped(paths: paths)
+            Logger.shared.info("[\(name)] retrying \(paths.count) skipped file(s)")
+        } else {
+            cfg.clearQuarantine()
+            Logger.shared.info("[\(name)] retrying all skipped files")
+        }
+        // A stale entry can only come back if the name that broke it is fixed,
+        // so give normalization another go before re-baselining.
+        DispatchQueue.global(qos: .utility).async { PathSanitizer.normalizeTree(root: cfg.localPath) }
         cfg.writeFiltersFile()
         engine.requestResync()
+    }
+
+    /// Forget entries whose file no longer exists locally (renamed or deleted).
+    func forgetMissingSkipped() {
+        let cfg = snapshot()
+        let gone = skippedFiles().filter { !$0.existsLocally(root: cfg.localPath) }.map { $0.path }
+        guard !gone.isEmpty else { return }
+        Logger.shared.info("[\(name)] forgetting \(gone.count) skipped entr\(gone.count == 1 ? "y" : "ies") whose file is gone")
+        cfg.removeSkipped(paths: gone)
+        cfg.writeFiltersFile()
+        onChanged?()
     }
 
     /// Apply edited settings live. Returns nothing; the app persists AppConfig.

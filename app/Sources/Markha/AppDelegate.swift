@@ -28,14 +28,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         for profile in appConfig.profiles { addRunner(profile) }
         persistAppConfig()   // normalize config.json to profiles[] (incl. migration)
+        currentAppConfig().backup()
         appModel.reload()
         menu.refresh()
 
-        // Hot-reload external edits to config.json.
-        configWatcher = FileWatcher(path: Config.configBaseDir.path, debounce: 1.0) { [weak self] in
+        // Hot-reload external edits to config.json. Watch the FILE, not the
+        // directory: profiles/<id>/filters.txt and skipped.json are rewritten on
+        // every sync run, and a directory watch turns each of those into a
+        // spurious full reconcile.
+        configWatcher = FileWatcher(path: Config.configURL.path, debounce: 1.0) { [weak self] in
             self?.reloadConfigFromDisk()
         }
         configWatcher.start()
+
+        // A second launch hands us the window instead of starting a rival copy.
+        DistributedNotificationCenter.default().addObserver(
+            forName: InstanceLock.showWindowNotification, object: nil, queue: .main) { [weak self] _ in
+            Logger.shared.info("another launch was attempted; showing the window")
+            self?.mainWindow.present()
+            NSApp.activate(ignoringOtherApps: true)
+        }
 
         // First run (no clouds yet) → open the window so the user lands in
         // onboarding instead of an invisible menu-bar-only app.
@@ -47,8 +59,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Logger.shared.info("Markha stopping (graceful)")
         configWatcher?.stop()
-        runners.forEach { $0.stop() }
+
+        // Stop every profile in parallel with a hard deadline. Serial stops on
+        // the main thread can take ~7s each while SIGTERM/SIGKILL is escalated,
+        // and launchd gives the whole app 20s before it kills us — at which
+        // point the rclone children would be orphaned and keep writing.
+        let group = DispatchGroup()
+        for r in runners {
+            group.enter()
+            r.stopAsync { group.leave() }
+        }
+        if group.wait(timeout: .now() + 12) == .timedOut {
+            Logger.shared.error("shutdown timed out; killing any surviving rclone children")
+        }
+        Self.killOrphanedChildren()
         Logger.shared.info("Markha stopped cleanly")
+    }
+
+    /// Last resort: rclone processes we spawned are our direct children, so any
+    /// still alive at this point would outlive the app and keep mutating the
+    /// sync folders behind everyone's back.
+    private static func killOrphanedChildren() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        p.arguments = ["-P", "\(getpid())", "-f", "rclone"]
+        try? p.run()
+        p.waitUntilExit()
     }
 
     // MARK: - View models
@@ -58,7 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let cfg = r.snapshot()
             return ProfileVM(id: r.id, name: r.name, provider: cfg.providerID, localPath: r.localPath,
                              status: r.status, lastSync: r.lastSync, paused: r.paused,
-                             nextSyncDate: r.nextSyncDate, progress: r.progress)
+                             nextSyncDate: r.nextSyncDate, progress: r.progress,
+                             skipped: r.skippedFiles())
         }
     }
 
@@ -90,7 +127,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func addCloud(_ cfg: Config) {
         var c = cfg
         let ids = Set(runners.map { $0.id })
-        if ids.contains(c.id) { c.id = "\(c.id)-\(runners.count + 1)" }
+        if ids.contains(c.id) {
+            // Keep bumping: a single "-N" suffix can collide again, and two
+            // profiles sharing an id would share one profiles/<id>/ directory —
+            // meaning one filters file and one skip list for two clouds.
+            let base = c.id
+            var n = 2
+            while ids.contains(c.id) { c.id = "\(base)-\(n)"; n += 1 }
+        }
         Logger.shared.info("adding cloud \(c.name) [\(c.providerID.rawValue)] remote=\(c.remoteName)")
         addRunner(c)
         persistAppConfig()
@@ -138,10 +182,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func reloadConfigFromDisk() {
-        let disk = AppConfig.load()
-        guard disk != currentAppConfig() else { return }
-        Logger.shared.info("config.json changed externally; reconciling profiles")
-        reconcile(profiles: disk.profiles)
+        let current = currentAppConfig()
+        switch AppConfig.loadOutcome() {
+        case .unreadable(let why):
+            // Half-written or corrupt: keep running exactly as we are. Acting on
+            // it would stop every runner and then persist the empty result,
+            // destroying the user's profiles.
+            Logger.shared.error("ignoring config.json reload: \(why)")
+        case .absent:
+            guard !current.profiles.isEmpty else { return }
+            Logger.shared.error("config.json disappeared; keeping \(current.profiles.count) running profile(s) and rewriting it")
+            persistAppConfig()
+        case .loaded(let disk):
+            guard disk != current else { return }
+            Logger.shared.info("config.json changed externally; reconciling profiles")
+            reconcile(profiles: disk.profiles)
+        }
     }
 
     // MARK: - Actions
@@ -155,8 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .togglePause:    r.togglePause()
         case .pauseFor(let s): r.pauseFor(s)
         case .recover:        r.requestResync()
-        case .revealSkipped:  r.revealSkipped()
-        case .retrySkipped:   r.retrySkipped()
+        case .revealSkipped(let paths): r.revealSkipped(paths: paths)
+        case .retrySkipped(let paths):  r.retrySkipped(paths: paths)
+        case .forgetMissingSkipped:     r.forgetMissingSkipped()
         }
     }
 

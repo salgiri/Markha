@@ -4,6 +4,7 @@ struct CloudDetailView: View {
     let cloud: ProfileVM
     @ObservedObject var app: AppModel
     @State private var tab = 0
+    @State private var showingSkipped = false
     @State private var editingName = false
     @State private var draftName = ""
     @FocusState private var nameFocused: Bool
@@ -26,7 +27,7 @@ struct CloudDetailView: View {
 
             if tab == 0 {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if let detail = s.detail {
                             Label(detail, systemImage: s.symbol)
                                 .font(.callout).foregroundStyle(.secondary)
@@ -34,6 +35,7 @@ struct CloudDetailView: View {
                             Text("Everything is mirrored between this Mac and \(ProviderRegistry[cloud.provider].displayName).")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
+                        if !cloud.skipped.isEmpty { skippedCard }
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,17 +142,46 @@ struct CloudDetailView: View {
                     }
                     .buttonStyle(.glassProminent).tint(.orange)
                 }
-                if case .blocked = cloud.status {
-                    Button { app.perform(cloud.id, .revealSkipped) } label: {
-                        Label("View skipped", systemImage: "eye")
-                    }.buttonStyle(.glass)
-                    Button { app.perform(cloud.id, .retrySkipped) } label: {
-                        Label("Retry", systemImage: "arrow.uturn.left")
-                    }.buttonStyle(.glass)
+                if !cloud.skipped.isEmpty {
+                    Button { showingSkipped.toggle() } label: {
+                        Label("\(cloud.skipped.count) skipped", systemImage: "exclamationmark.triangle")
+                    }
+                    .buttonStyle(.glass)
+                    .help("See which files didn't sync, and why")
+                    .popover(isPresented: $showingSkipped, arrowEdge: .bottom) {
+                        SkippedFilesView(cloud: cloud, app: app)
+                    }
                 }
                 Spacer()
             }
         }
+    }
+
+    /// Named preview of what didn't sync — the count alone never told the user
+    /// which files were stuck.
+    private var skippedCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("\(cloud.skipped.count) file\(cloud.skipped.count == 1 ? "" : "s") didn't sync",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.yellow)
+            ForEach(cloud.skipped.prefix(3)) { f in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(f.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                    Text(f.existsLocally(root: cloud.localPath)
+                         ? f.reason.title : "No longer on this Mac")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if cloud.skipped.count > 3 {
+                Text("+ \(cloud.skipped.count - 3) more").font(.caption).foregroundStyle(.secondary)
+            }
+            Button("See all and retry") { showingSkipped = true }
+                .buttonStyle(.link)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
     }
 
     private var liveProgress: some View {

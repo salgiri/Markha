@@ -81,7 +81,13 @@ struct CloudSettingsView: View {
     }
 
     private func save() {
-        guard var c = cfg else { return }
+        guard let edited = cfg else { return }
+        // Start from the CURRENT profile, not the snapshot taken when this view
+        // appeared: applyProfile assigns the whole struct, so writing back a
+        // stale copy silently reverts anything that changed meanwhile — a pause
+        // the user just toggled, a timed-pause deadline, the last-sync stamp.
+        guard var c = app.snapshotProfile(cloudId) else { return }
+        c.syncIntervalSeconds = edited.syncIntervalSeconds
         c.excludeFolders = lines(foldersText)
         c.excludeNames = lines(namesText)
         c.bwlimitKBps = max(0, Int(bwlimit) ?? 0)

@@ -20,11 +20,19 @@ struct ProfileVM: Identifiable {
     let paused: Bool
     let nextSyncDate: Date?
     let progress: String?
+    /// Files this profile could not sync, with the reason for each.
+    let skipped: [SkippedFile]
 }
 
 enum ProfileAction {
     case syncNow, openFolder, togglePause, pauseFor(TimeInterval)
-    case recover, revealSkipped, retrySkipped
+    case recover
+    /// Reveal specific skipped files in Finder; nil = all of them.
+    case revealSkipped([String]?)
+    /// Drop files from the skip list and re-sync; nil = all of them.
+    case retrySkipped([String]?)
+    /// Drop entries whose file no longer exists locally.
+    case forgetMissingSkipped
 }
 enum GlobalAction { case syncAll, openPreferences, openWindow, showLog, quit }
 
@@ -69,11 +77,42 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { refresh() }
+    /// True while the menu is on screen. Rebuilding it then deallocates the
+    /// MenuAction targets of the very items the user is clicking (NSMenuItem
+    /// holds its target weakly), so a click during a sync-progress tick can land
+    /// on nothing at all.
+    private var menuIsOpen = false
+
+    func menuWillOpen(_ menu: NSMenu) {
+        menuIsOpen = true
+        rebuild()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        menuIsOpen = false
+        // Catch up on everything that changed while it was open.
+        refresh()
+    }
 
     /// Rebuild the whole menu + icon from the current profile view-models.
     func refresh() {
-        DispatchQueue.main.async { [weak self] in self?.rebuild() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.menuIsOpen {
+                // Still keep the status-item icon/tooltip current — that part is
+                // not something the user can be mid-click on.
+                self.refreshStatusItemOnly()
+                return
+            }
+            self.rebuild()
+        }
+    }
+
+    private func refreshStatusItemOnly() {
+        guard let button = statusItem.button else { return }
+        let profiles = profilesProvider?() ?? []
+        button.image = Self.menuBarIcon(problem: profiles.contains { $0.status.isProblem })
+        button.toolTip = "Markha — " + Self.aggregateSummary(profiles)
     }
 
     private func rebuild() {
@@ -144,11 +183,51 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if case .needsResync = p.status {
             addAction(to: sub, "Recover (--resync)", p.id, .recover)
         }
-        if case .blocked = p.status {
-            addAction(to: sub, "Reveal Skipped Files", p.id, .revealSkipped)
-            addAction(to: sub, "Retry Skipped Files", p.id, .retrySkipped)
+        if !p.skipped.isEmpty {
+            sub.addItem(.separator())
+            sub.addItem(skippedMenuItem(p))
         }
 
+        item.submenu = sub
+        return item
+    }
+
+    /// "N files skipped ▸" — one row per file, each naming its reason, so the
+    /// user can see *which* files are stuck without opening the window.
+    private func skippedMenuItem(_ p: ProfileVM) -> NSMenuItem {
+        let n = p.skipped.count
+        let item = NSMenuItem(title: "\(n) File\(n == 1 ? "" : "s") Skipped", action: nil, keyEquivalent: "")
+        if let img = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Skipped") {
+            img.isTemplate = true
+            item.image = img
+        }
+        let sub = NSMenu()
+        for f in p.skipped.prefix(20) {
+            let missing = !f.existsLocally(root: p.localPath)
+            let row = NSMenuItem(title: f.name, action: nil, keyEquivalent: "")
+            row.toolTip = "\(f.path)\n\(f.reason.title): \(f.detail)"
+            let rowSub = NSMenu()
+            rowSub.addItem(disabled(f.reason.title))
+            if !f.folder.isEmpty { rowSub.addItem(disabled("in \(f.folder)")) }
+            if missing { rowSub.addItem(disabled("No longer on this Mac")) }
+            rowSub.addItem(.separator())
+            if !missing {
+                addAction(to: rowSub, "Reveal in Finder", p.id, .revealSkipped([f.path]))
+            }
+            addAction(to: rowSub, missing ? "Remove from List" : "Retry This File",
+                      p.id, .retrySkipped([f.path]))
+            row.submenu = rowSub
+            sub.addItem(row)
+        }
+        if p.skipped.count > 20 {
+            sub.addItem(disabled("+ \(p.skipped.count - 20) more — open Markha"))
+        }
+        sub.addItem(.separator())
+        addAction(to: sub, "Reveal All in Finder", p.id, .revealSkipped(nil))
+        addAction(to: sub, "Retry All", p.id, .retrySkipped(nil))
+        if p.skipped.contains(where: { !$0.existsLocally(root: p.localPath) }) {
+            addAction(to: sub, "Remove Files That Are Gone", p.id, .forgetMissingSkipped)
+        }
         item.submenu = sub
         return item
     }
@@ -187,11 +266,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private static func ui(for p: ProfileVM) -> (String, String) {
         if p.paused { return ("Paused", "pause.circle") }
         switch p.status {
-        case .idle:          return ("Idle", "checkmark.circle")
+        case .idle:
+            // The rest synced, but held-out files shouldn't go silent.
+            if !p.skipped.isEmpty { return ("Idle · \(p.skipped.count) skipped", "exclamationmark.circle") }
+            return ("Idle", "checkmark.circle")
         case .syncing:       return (p.progress ?? "Syncing…", "arrow.triangle.2.circlepath")
         case .error(let m):  return ("Error: \(m)", "exclamationmark.triangle")
         case .needsResync:   return ("Needs Recover", "arrow.clockwise.circle")
         case .blocked(let n): return ("Synced · \(n) skipped", "exclamationmark.circle")
+        case .retrying(let when):
+            let f = DateFormatter(); f.timeStyle = .short
+            return ("Retrying at \(f.string(from: when))", "clock.arrow.circlepath")
         case .paused:        return ("Paused", "pause.circle")
         }
     }
@@ -202,7 +287,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     static func menuBarIcon(problem: Bool) -> NSImage? {
         let name = problem ? "menubar-warning" : "menubar-normal"
         if let hit = iconCache[name] { return hit }
-        if let url = Bundle.module.url(forResource: name, withExtension: "pdf"),
+        if let url = AppResources.url(forResource: name, withExtension: "pdf"),
            let img = NSImage(contentsOf: url) {
             let h: CGFloat = 12.6   // ~30% smaller than the default 18pt
             let w = h * (img.size.width / max(img.size.height, 1))
