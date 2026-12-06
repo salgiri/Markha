@@ -29,7 +29,8 @@ struct CloudDetailView: View {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $pane) {
                     Text("Status").tag(Pane.status)
-                    Text(cloud.skipped.isEmpty ? "Skipped files" : "Skipped files (\(cloud.skipped.count))")
+                    // Short, so a count still leaves room for Pause and Sync at the default width.
+                    Text(cloud.skipped.isEmpty ? "Skipped" : "Skipped (\(cloud.skipped.count))")
                         .tag(Pane.skipped)
                     Text("Settings").tag(Pane.settings)
                 }
