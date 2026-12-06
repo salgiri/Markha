@@ -13,7 +13,7 @@ login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Libra
 Ready for a first public release except the release itself: universal app (arm64 + x86_64, Intel
 half run under Rosetta), `scripts/package-macos.sh` → `dist/Markha-2.0.0.dmg`, v2 README (install +
 Gatekeeper "Open Anyway" step), log file + "Report a problem" in Settings, CI (`check.yml` on
-`macos-26`). No GitHub release published yet (owner's call).
+`macos-26`, green). No GitHub release published yet (owner's call).
 
 Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
 Settings › Notifications). Raw Mail.ru tokens from before the September fix still sit in
@@ -85,6 +85,9 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - **macOS 26 toolbars overflow silently.** A wider principal item (the segmented picker with
   "Skipped files (1)") pushed Pause and Sync into the `>>` menu at the default 880 pt width. Check
   toolbars with the longest label a state can produce; keep labels short.
+- **Swift 6.3.3 (Xcode 26.6, GitHub's macos-26 default) crashes in IRGen on a method reference
+  passed as a `(Bool)` closure** (`Binding(set: setOpenAtLogin)`); Swift 6.4 compiles it. Use a
+  plain closure. CI builds with the older compiler, so it catches what a local build can't.
 - **`tracing` with no subscriber is silence.** v2 ran a day writing its engine events nowhere; the
   log now starts before the engine (`start_log`), so even a failed start is on record.
 - **zsh's `log` builtin shadows `/usr/bin/log`**; call it by full path. LaunchServices does not index
