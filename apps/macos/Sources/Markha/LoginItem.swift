@@ -23,6 +23,10 @@ enum LoginItem {
         let installed = Bundle.main.bundlePath.contains("/Applications/")
         guard installed, !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
-        try? set(true)
+        do {
+            try set(true)
+        } catch {
+            AppLog.note("login item not set up: \(error.localizedDescription)")
+        }
     }
 }

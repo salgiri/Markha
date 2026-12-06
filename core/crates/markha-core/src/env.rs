@@ -21,6 +21,8 @@ pub struct Env {
     /// The single-instance lock. On macOS it is the same file v1 locks, so
     /// v1 and v2 can never drive the same cloud at once.
     pub instance_lock: PathBuf,
+    /// Where `markha.log` lives.
+    pub log_dir: PathBuf,
 }
 
 impl Env {
@@ -37,6 +39,7 @@ impl Env {
                 .unwrap_or_else(|| PathBuf::from("rclone")),
             rclone_config: None,
             instance_lock: app_state_dir(&home).join("instance.lock"),
+            log_dir: log_dir(&home),
         })
     }
 
@@ -48,6 +51,7 @@ impl Env {
             rclone,
             rclone_config: Some(root.join("rclone.conf")),
             instance_lock: root.join("instance.lock"),
+            log_dir: root.join("logs"),
         }
     }
 
@@ -57,6 +61,10 @@ impl Env {
 
     pub fn config_backup_file(&self) -> PathBuf {
         self.config_dir.join("config.backup.json")
+    }
+
+    pub fn log_file(&self) -> PathBuf {
+        self.log_dir.join("markha.log")
     }
 
     pub fn profile_dir(&self, profile_id: &str) -> PathBuf {
@@ -84,6 +92,15 @@ fn app_state_dir(home: &Path) -> PathBuf {
             .join("Markha")
     } else {
         home.join(".local").join("state").join("markha")
+    }
+}
+
+/// `~/Library/Logs/Markha` on macOS, where Console finds it; v1 logged there too.
+fn log_dir(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("Logs").join("Markha")
+    } else {
+        app_state_dir(home).join("Logs")
     }
 }
 

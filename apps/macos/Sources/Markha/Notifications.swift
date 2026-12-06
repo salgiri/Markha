@@ -1,9 +1,6 @@
 import AppKit
 import MarkhaBridge
-import OSLog
 import UserNotifications
-
-let log = Logger(subsystem: "app.markha.Markha", category: "app")
 
 /// Markha's own notifications, from Markha with its icon. The engine decides
 /// when to notify (once per problem, a reminder after hours); this posts them.
@@ -22,10 +19,10 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         Task {
             do {
                 allowed = try await center.requestAuthorization(options: [.alert, .sound])
-                log.notice("notifications allowed: \(self.allowed == true, privacy: .public)")
+                AppLog.note(allowed == true ? "notifications allowed" : "notifications turned off in System Settings")
             } catch {
                 allowed = false
-                log.error("notification permission failed: \(error.localizedDescription, privacy: .public)")
+                AppLog.note("notification permission failed: \(error.localizedDescription)")
             }
         }
     }
@@ -56,9 +53,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
             }
             do {
                 try await center.add(request)
-                log.notice("notification posted: \(request.identifier, privacy: .public)")
+                AppLog.note("notification posted: \(request.identifier)")
             } catch {
-                log.error("notification not posted: \(error.localizedDescription, privacy: .public)")
+                AppLog.note("notification not posted: \(error.localizedDescription)")
             }
         }
     }

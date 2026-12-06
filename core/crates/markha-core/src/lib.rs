@@ -17,6 +17,7 @@ pub mod failure;
 pub mod filters;
 pub mod instance;
 pub mod locks;
+pub mod logfile;
 pub mod names;
 pub mod notify;
 pub mod rclone;

@@ -42,8 +42,8 @@ final class EngineStore {
     /// A demo or test folder in place of the real setup (`MARKHA_SANDBOX`).
     var sandboxRoot: String? { ProcessInfo.processInfo.environment["MARKHA_SANDBOX"] }
 
-    /// Demo mode only: the pane to open on (`MARKHA_DEMO_PANE`: skipped, settings, add, rename), for
-    /// screenshots and reviews.
+    /// Demo mode only: the pane to open on (`MARKHA_DEMO_PANE`: skipped, settings, add, rename,
+    /// appsettings), for screenshots and reviews.
     var demoPane: String? {
         sandboxRoot == nil ? nil : ProcessInfo.processInfo.environment["MARKHA_DEMO_PANE"]
     }

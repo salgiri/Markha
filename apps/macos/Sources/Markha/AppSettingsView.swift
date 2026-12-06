@@ -20,15 +20,27 @@ struct AppSettingsView: View {
             }
             Section {
                 LabeledContent("Notifications") {
-                    Text(notificationText)
-                }
-                Button("Open notification settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                        NSWorkspace.shared.open(url)
+                    HStack(spacing: 12) {
+                        Text(notificationText)
+                        Button("Change in System Settings") {
+                            let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+                            if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+                        }
                     }
                 }
             } footer: {
                 Text("Markha tells you when a cloud stops syncing and when it recovers.")
+            }
+            Section {
+                LabeledContent("Log") {
+                    Button("Show in Finder", action: AppLog.showInFinder)
+                        .disabled(AppLog.file == nil)
+                }
+                LabeledContent("Something not working?") {
+                    Button("Report a problem", action: AppLog.reportProblem)
+                }
+            } footer: {
+                Text("The log lists file and folder names, never passwords. Look it over before you attach it.")
             }
             Section {
                 LabeledContent("Version", value: Bundle.main.version)

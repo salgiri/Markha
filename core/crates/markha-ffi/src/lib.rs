@@ -16,7 +16,7 @@ use markha_core::engine::{Engine, EngineError, EngineListener, StartError};
 use markha_core::rclone::Transfer;
 use markha_core::runner::{Command, Timing};
 use markha_core::status::{Notification, Snapshot};
-use markha_core::{Env, env};
+use markha_core::{Env, env, logfile};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +25,42 @@ pub use connect::*;
 pub use types::*;
 
 uniffi::setup_scaffolding!();
+
+/// Start Markha's log file (`~/Library/Logs/Markha/markha.log`, or inside the
+/// sandbox) and note which Markha is running. Call once, first thing. Returns
+/// the file's path, or nothing when it can't be written; Markha still syncs
+/// then, it only loses the record.
+#[uniffi::export]
+pub fn start_log(sandbox_root: Option<String>, app_version: Option<String>) -> Option<String> {
+    let path = env_for(None, sandbox_root)?.log_file();
+    logfile::init(&path).ok()?;
+    tracing::info!(
+        version = app_version.as_deref().unwrap_or("unknown"),
+        os = std::env::consts::OS,
+        arch = std::env::consts::ARCH,
+        "Markha started"
+    );
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// The real locations, or everything inside `sandbox_root`.
+fn env_for(bundled_rclone: Option<String>, sandbox_root: Option<String>) -> Option<Env> {
+    let bundled = bundled_rclone.map(PathBuf::from);
+    match sandbox_root {
+        Some(root) => {
+            let rclone = bundled.or_else(env::find_rclone).unwrap_or_else(|| PathBuf::from("rclone"));
+            Some(Env::sandbox(&PathBuf::from(root), rclone))
+        }
+        None => Env::system(bundled),
+    }
+}
+
+/// Put a line from the app itself in Markha's log (notification permission,
+/// login item), so one file tells the whole story.
+#[uniffi::export]
+pub fn log_note(text: String) {
+    tracing::info!("app: {text}");
+}
 
 /// Implemented by the app. Called on background threads.
 #[uniffi::export(with_foreign)]
@@ -99,14 +135,9 @@ impl MarkhaEngine {
         options: EngineOptions,
         observer: Arc<dyn EngineObserver>,
     ) -> Result<Arc<Self>, MarkhaError> {
-        let bundled = options.bundled_rclone.map(PathBuf::from);
-        let env = match options.sandbox_root {
-            Some(root) => {
-                let rclone = bundled.or_else(env::find_rclone).unwrap_or_else(|| PathBuf::from("rclone"));
-                Env::sandbox(&PathBuf::from(root), rclone)
-            }
-            None => Env::system(bundled).ok_or(MarkhaError::Io { reason: "no home folder".into() })?,
-        };
+        let env = env_for(options.bundled_rclone, options.sandbox_root)
+            .ok_or(MarkhaError::Io { reason: "no home folder".into() })?;
+        tracing::info!(rclone = %env.rclone.display(), "engine starting");
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -118,11 +149,13 @@ impl MarkhaEngine {
             let _ctx = runtime.enter();
             Engine::start(env, Timing::default(), listener)
         };
-        let engine = started.map_err(|e| match e {
-            StartError::AlreadyRunning { holder_pid } => MarkhaError::AlreadyRunning { holder_pid },
-            StartError::ConfigUnreadable(reason) => MarkhaError::ConfigUnreadable { reason },
-            StartError::Io(reason) => MarkhaError::Io { reason },
-        })?;
+        let engine = started
+            .map_err(|e| match e {
+                StartError::AlreadyRunning { holder_pid } => MarkhaError::AlreadyRunning { holder_pid },
+                StartError::ConfigUnreadable(reason) => MarkhaError::ConfigUnreadable { reason },
+                StartError::Io(reason) => MarkhaError::Io { reason },
+            })
+            .inspect_err(|e| tracing::error!(error = %e, "engine did not start"))?;
         Ok(Arc::new(MarkhaEngine {
             runtime: Mutex::new(Some(runtime)),
             engine: Mutex::new(Some(Arc::new(engine))),

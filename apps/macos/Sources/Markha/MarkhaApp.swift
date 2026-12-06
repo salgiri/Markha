@@ -31,10 +31,15 @@ struct MarkhaApp: App {
 struct MenuBarIcon: View {
     @Environment(EngineStore.self) private var store
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Image(nsImage: store.needsAttention ? MenuBarArt.attention : MenuBarArt.logo)
-            .onAppear { store.setWindowOpener { openWindow(id: MainWindow.id) } }
+            .onAppear {
+                store.setWindowOpener { openWindow(id: MainWindow.id) }
+                // Demo mode only: open on Settings, for screenshots.
+                if store.demoPane == "appsettings" { openSettings() }
+            }
             .accessibilityLabel(store.needsAttention ? "Markha needs attention" : "Markha")
     }
 }
@@ -63,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openedByPerson = true
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        AppLog.start()
         // Started at login, Markha stays in the menu bar; opened by a person, it shows its window.
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem

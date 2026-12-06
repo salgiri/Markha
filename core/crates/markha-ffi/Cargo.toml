@@ -22,6 +22,7 @@ markha-core = { path = "../markha-core" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync"] }
 tokio-util = "0.7.20"
+tracing = "0.1.44"
 uniffi = "0.33.0"
 
 [lints]
