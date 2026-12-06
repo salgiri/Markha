@@ -21,3 +21,6 @@ core/target/
 apps/macos/Generated/
 apps/macos/build/
 apps/macos/.build/
+
+# Release packages (scripts/package-macos.sh)
+dist/
