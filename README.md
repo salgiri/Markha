@@ -1,110 +1,122 @@
-<div align="center">
+# Markha
 
-# ☁️ Markha
+Markha keeps a folder on your Mac and a folder in your cloud the same, both ways. Change a file on
+the Mac and it goes up; change it in the cloud and it comes down. It lives in the menu bar, handles
+several cloud accounts at once, and tells you in plain words when something needs you.
 
-**A native, Liquid Glass multi‑cloud sync manager for macOS.**
+"Markha" means "cloud" in Chechen.
 
-Markha keeps your clouds mirrored to folders on your Mac — Mail.ru, Google Drive,
-Yandex Disk, Dropbox, OneDrive, Box — from one calm menu‑bar app.
-*“Markha” means “cloud” in Chechen.*
+**Status: early.** Markha has been syncing a large Mail.ru Cloud since mid-2026. The other clouds
+are supported by the sync engine underneath, but nobody has tested them in Markha with a real account
+yet. Back up anything you can't lose before you point Markha at it.
 
-</div>
+## Clouds
 
----
+| Cloud | How you sign in |
+|---|---|
+| Mail.ru Cloud | Your email and an app password (Mail.ru account settings, Security, App passwords) |
+| Google Drive | In your browser |
+| Dropbox | In your browser |
+| OneDrive | In your browser |
+| Box | In your browser |
 
-> **Status:** early, functional, and genuinely useful — but young. Built for
-> macOS 26 (Tahoe) and its Liquid Glass design language.
+Yandex Disk is not on the list. Two-way sync with it fails too often in
+[rclone's own tests](https://rclone.org/bisync/#supported-backends), and Markha only offers clouds that
+sync reliably both ways.
 
-## Why
+## Install
 
-Native, good‑looking sync clients for **Mail.ru Cloud** and **Yandex Disk** on
-macOS basically don't exist, and juggling several accounts (even from the same
-provider) is painful. Markha wraps the excellent [`rclone`](https://rclone.org)
-`bisync` engine in a proper Mac app: add a cloud, pick a local folder, and it
-keeps them in two‑way sync — with live status, per‑cloud controls, and Apple's
-Liquid Glass throughout.
+You need macOS 26 or later, on an Apple Silicon or an Intel Mac.
 
-## Features
+1. Download `Markha-<version>.dmg` from [Releases](https://github.com/salgiri/Markha/releases), open it,
+   and drag Markha into Applications.
+2. Open Markha. macOS says it can't verify the app, because Markha is not notarized by Apple (that
+   needs a paid developer account). Click **Done**.
+3. Open **System Settings › Privacy & Security**, scroll down to the message about Markha, click
+   **Open Anyway**, and confirm.
 
-- **Multiple clouds, fully independent** — run as many accounts as you like, even
-  several from the same provider; give each its own name.
-- **Adaptive add‑cloud flow** — Mail.ru signs in with an app‑password; Google
-  Drive / Yandex / Dropbox / OneDrive / Box use a secure **browser OAuth** flow.
-  *(Your password is never seen or stored by Markha — see [Security](#security).)*
-- **Liquid Glass UI** — a real macOS 26 window (sidebar + detail), glass status
-  pills and controls, a slide‑up add‑cloud panel, and menu‑bar status at a glance.
-- **Resilient two‑way sync** — automatic recovery from transient provider
-  throttling, NFD‑filename normalization (a Mail.ru gotcha), stale‑lock cleanup,
-  bounded auto‑`--resync`, and quarantine of un‑syncable names so one bad file
-  never wedges the whole mirror.
-- **Per‑cloud settings** — sync interval, excluded folders/names, bandwidth limit.
-- **Menu‑bar first** — live per‑account status, pause / pause‑for, timed pauses
-  that survive restarts, and notifications on problems.
-
-## Requirements
-
-- **macOS 26 (Tahoe) or later** — the UI uses Liquid Glass APIs.
-- **[rclone](https://rclone.org)** — `brew install rclone`.
-- **Swift 6.3+ toolchain** (Xcode Command Line Tools are enough — no full Xcode).
-
-## Build & run
+You only do this once. If you prefer Terminal, this does the same:
 
 ```sh
-brew install rclone
-git clone <this-repo> Markha && cd Markha/app
-
-# build the .app bundle (ad-hoc signed)
-./scripts/build.sh
-
-# run it once…
-open build/Markha.app
-# …or install it as a login-item agent (auto-starts, restarts on crash):
-./scripts/install-launchagent.sh
+xattr -dr com.apple.quarantine /Applications/Markha.app
 ```
 
-Left‑click the menu‑bar cloud to open the window; **Add Cloud** to connect one.
+On first launch Markha asks to send notifications; allow them to hear when a cloud stops syncing.
+It also adds itself to your login items, because clouds sync only while Markha is open. You can turn
+that off in Markha's Settings.
 
-> The app is **ad‑hoc signed**, not notarized. On first launch macOS Gatekeeper
-> may warn — right‑click the app → **Open**. Proper distribution needs an Apple
-> Developer ID (see [Roadmap](#roadmap)).
+## Using it
 
-## How it works
+- **Add a cloud:** sign in and choose a folder on your Mac; the cloud syncs into it. If the folder
+  already holds files they're merged with the cloud: nothing is deleted, and where both sides have the
+  same file the newer copy wins. This first sync compares everything, so it takes a while on a big
+  cloud.
+- **Each cloud's state** shows in the sidebar in words and colour: green when it's up to date or
+  syncing, orange when files are held out or a full check is due, red when syncing has stopped, grey
+  when paused.
+- **Syncing** happens when files change on your Mac and on a timer you choose (changes made in the
+  cloud arrive with the timer).
+- **Files the cloud refuses** (a name it won't accept, a copy that keeps failing) are held out and
+  listed with the reason, so one bad file never stops the rest. Fix it and press **Retry**.
+- **When the cloud can't be reached**, Markha tries again after 5, 15 and 45 minutes, then every two
+  hours, and tells you. **Sync now** tries at once.
+- **Pause** for an hour, until tomorrow, or until you resume. Double-click a cloud to rename it.
 
-Each “cloud” is a profile that maps an rclone remote ↔ a local folder. Markha
-runs one `rclone bisync` loop per profile (subprocess), triggered by a periodic
-timer and by FSEvents on the local folder. State lives in
-`~/.config/markha/config.json`; logs in `~/Library/Logs/Markha/`. rclone stores
-remote credentials in its own `~/.config/rclone/rclone.conf`.
+## Your data
 
-## Security
+- **Passwords and sign-in tokens stay with rclone**, the open-source sync engine Markha runs, in its
+  own `~/.config/rclone/rclone.conf`. Markha keeps no copy. A password reaches rclone through a
+  private channel, never on a command line, and is checked with the cloud before anything is saved.
+- **Markha's settings** are in `~/.config/markha/`.
+- **The log** is `~/Library/Logs/Markha/markha.log` (Settings, Log, Show in Finder). It records what
+  each sync did and why, including file and folder names. Passwords and tokens are scrubbed from it.
+  Read it before you attach it anywhere.
+- **If your Mac folder disappears** (say, an unplugged drive), Markha stops instead of treating it as
+  "you deleted everything".
 
-- Markha **never stores your cloud credentials.** Password auth is handed to
-  rclone in‑flight; OAuth tokens are captured from `rclone authorize` and written
-  only by rclone into its config. Markha keeps no second copy.
-- rclone shells are invoked with argument arrays (never a shell string), so
-  remote names / paths / secrets can't be shell‑injected.
+## Something wrong?
 
-## Auth support, honestly
+[Open an issue](https://github.com/salgiri/Markha/issues/new) with what you expected, what happened,
+and the relevant part of the log. Settings has a **Report a problem** button that opens the same page.
 
-| Provider | Sign‑in |
+## Uninstall
+
+Choose **Quit Markha** in its menu, then move it from Applications to the Trash. To remove its settings too,
+delete `~/.config/markha` and `~/Library/Logs/Markha`. Your files on the Mac and in the cloud stay
+where they are.
+
+## Build it yourself
+
+You need macOS 26, Xcode 26 or later, and Rust from [rustup](https://rustup.rs) with the Intel target:
+
+```sh
+rustup target add x86_64-apple-darwin
+git clone https://github.com/salgiri/Markha.git && cd Markha
+scripts/build-macos-app.sh            # apps/macos/build/app.noindex/Markha.app
+cp -R apps/macos/build/app.noindex/Markha.app /Applications/
+```
+
+The build downloads rclone (a pinned version, checked against its SHA-256) and puts it inside the
+app. `scripts/package-macos.sh` makes the release disk image, and `scripts/check.sh` runs every check
+(file-size guard, formatting, lints, tests, an end-to-end test against rclone in a throwaway folder,
+the app build). Run it before you send a change.
+
+### How it's put together
+
+| Folder | What's there |
 |---|---|
-| Mail.ru | email + **app‑password** (needs 2FA enabled; use the *broadest‑scope* app password) |
-| Google Drive · Yandex · Dropbox · OneDrive · Box | **browser OAuth** — login/password isn't possible; these providers only allow OAuth for third‑party apps |
+| `core/` | The engine, in Rust: one supervisor per cloud, the rclone runs, name repair, held-out files, when to notify. Shared by every platform. |
+| `apps/macos/` | The Mac app in SwiftUI, on top of the engine (bridged with UniFFI). |
+| `scripts/` | Build, check and packaging scripts. |
+| `logo/` | The source of every icon. |
+| `app/` | The first Markha (Swift only), kept until the new one has settled in. |
 
-## Roadmap
+Markha never does the copying itself. Each sync is one run of
+[`rclone bisync`](https://rclone.org/bisync/) with structured output, which Markha reads to decide
+what happens next. A Windows version on the same engine is planned.
 
-- Fallback styling for macOS < 26 (material instead of glass) to widen reach.
-- Developer ID signing + notarization for friction‑free distribution + richer
-  notifications.
-- Storage/quota readout, activity feed, selective sync, `--backup-dir` safety net,
-  more providers (S3, WebDAV, pCloud, …).
+## Credits and license
 
-## Credits & trademarks
-
-Built on [`rclone`](https://rclone.org) (MIT). Provider names and logos are
-trademarks of their respective owners and are used only to identify the services
-Markha can connect to. See [`NOTICE.md`](NOTICE.md).
-
-## License
-
-[MIT](LICENSE).
+Markha is [MIT-licensed](LICENSE). It ships [rclone](https://rclone.org) (MIT) inside the app, with
+rclone's license beside it. Cloud names are trademarks of their owners, used only to say which
+services Markha connects to; see [NOTICE.md](NOTICE.md).
