@@ -6,5 +6,5 @@ pub mod log;
 pub mod run;
 
 pub use args::{BisyncOptions, bisync_args};
-pub use log::{FileError, LogEvent, Stats, Transfer, Transferring};
+pub use log::{ChangeKind, FileError, LogEvent, Stats, Transfer, Transferring, change_kind};
 pub use run::{Ended, RunOutcome, run};

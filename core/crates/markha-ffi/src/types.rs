@@ -111,7 +111,32 @@ pub struct FileChange {
     pub path: String,
     /// rclone's phrase, e.g. `Copied (new)`, `Deleted`.
     pub action: String,
+    pub kind: ChangeKind,
     pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ChangeKind {
+    Added,
+    Updated,
+    Deleted,
+    Moved,
+    Copied,
+    Other,
+}
+
+impl From<markha_core::rclone::ChangeKind> for ChangeKind {
+    fn from(k: markha_core::rclone::ChangeKind) -> ChangeKind {
+        use markha_core::rclone::ChangeKind as K;
+        match k {
+            K::Added => ChangeKind::Added,
+            K::Updated => ChangeKind::Updated,
+            K::Deleted => ChangeKind::Deleted,
+            K::Moved => ChangeKind::Moved,
+            K::Copied => ChangeKind::Copied,
+            K::Other => ChangeKind::Other,
+        }
+    }
 }
 
 impl From<Snapshot> for Cloud {
@@ -203,6 +228,7 @@ impl From<Notification> for CloudAlert {
 
 impl From<Transfer> for FileChange {
     fn from(t: Transfer) -> FileChange {
-        FileChange { path: t.path, action: t.action, size: t.size }
+        let kind = t.kind().into();
+        FileChange { path: t.path, action: t.action, kind, size: t.size }
     }
 }

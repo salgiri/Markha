@@ -105,14 +105,15 @@ extension SkippedItem {
 }
 
 extension FileChange {
-    /// rclone's phrase in plain words.
+    /// What happened to the file, in one word (the core sorts rclone's many phrasings).
     var actionWords: String {
-        switch action {
-        case let a where a.hasPrefix("Copied (new)"): "Added"
-        case let a where a.hasPrefix("Copied (replaced"), let a where a.hasPrefix("Updated"): "Updated"
-        case let a where a.hasPrefix("Deleted"): "Deleted"
-        case let a where a.hasPrefix("Moved"), let a where a.hasPrefix("Renamed"): "Moved"
-        default: action
+        switch kind {
+        case .added: "Added"
+        case .updated: "Updated"
+        case .deleted: "Deleted"
+        case .moved: "Moved"
+        case .copied: "Copied"
+        case .other: action.split(separator: " ").first.map(String.init) ?? action
         }
     }
 }

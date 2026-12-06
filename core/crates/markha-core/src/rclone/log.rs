@@ -38,6 +38,45 @@ pub struct Transfer {
     pub size: Option<u64>,
 }
 
+/// What a transfer did, in the person's terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    Added,
+    Updated,
+    Deleted,
+    Moved,
+    /// A copy rclone did not call new or a replacement (`Copied (server-side copy)`).
+    Copied,
+    Other,
+}
+
+impl Transfer {
+    pub fn kind(&self) -> ChangeKind {
+        change_kind(&self.action)
+    }
+}
+
+/// rclone words one kind of transfer several ways: `Copied (new)`, `Multi-thread Copied (new)` for
+/// big files, `Copied (Rcat, new)` for streams, `Copied (replaced existing)`, `Updated modification
+/// time in destination`, `Moved (server-side)`… Match on the words, not on a fixed prefix.
+pub fn change_kind(action: &str) -> ChangeKind {
+    let a = action.to_ascii_lowercase();
+    let has = |w: &str| a.contains(w);
+    if has("deleted") {
+        ChangeKind::Deleted
+    } else if has("moved") || has("renamed") {
+        ChangeKind::Moved
+    } else if has("copied") && has("new") {
+        ChangeKind::Added
+    } else if has("replaced") || a.starts_with("updated") {
+        ChangeKind::Updated
+    } else if has("copied") {
+        ChangeKind::Copied
+    } else {
+        ChangeKind::Other
+    }
+}
+
 /// Live progress, from `core/stats`.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -182,6 +221,26 @@ mod tests {
         let s = r#"{"level":"info","msg":"...","stats":{"bytes":5,"totalBytes":10,"listed":6,"eta":null,"speed":2.5}}"#;
         let Some(LogEvent::Stats(st)) = parse_line(s) else { panic!("not stats") };
         assert_eq!((st.bytes, st.total_bytes, st.listed, st.eta), (5, 10, 6, None));
+    }
+
+    #[test]
+    fn every_wording_of_a_transfer_gets_its_kind() {
+        use super::{ChangeKind::*, change_kind};
+        let cases = [
+            ("Copied (new)", Added),
+            ("Multi-thread Copied (new)", Added),
+            ("Copied (Rcat, new)", Added),
+            ("Copied (replaced existing)", Updated),
+            ("Multi-thread Copied (replaced existing)", Updated),
+            ("Updated modification time in destination", Updated),
+            ("Deleted", Deleted),
+            ("Moved (server-side)", Moved),
+            ("Copied (server-side copy)", Copied),
+            ("Set directory modification time", Other),
+        ];
+        for (action, kind) in cases {
+            assert_eq!(change_kind(action), kind, "{action}");
+        }
     }
 
     #[test]
