@@ -1,19 +1,18 @@
 # Markha — rolling state
 
-## Sitrep (2026-12-06)
+## Sitrep (2026-12-06, evening)
 
-**v2 is live since 2026-12-05 14:15Z** (`/Applications/Markha.app`, login item, universal build
-installed 2026-12-06 13:34Z) and **committed on `feat/v2`** (pushed; `main` still holds v1, merge only
-on the owner's word). Scheduled live syncs on 2026-12-06 (04:15Z, 11:44Z) were clean. v1 is stopped;
-its LaunchAgent plist, a copy of `~/.config/markha` and the bisync workdir are parked in
+**Markha 2.0.0 is public.** PR #1 merged `feat/v2` into `main` (53286d3); release `v2.0.0` carries
+`Markha-2.0.0.dmg` (universal, ad-hoc signed, rclone 1.74.2 inside) and its SHA-256. The README shows
+the icon and screenshots (light and dark) from `scripts/screenshots-macos.sh`. CI green on
+`macos-26`. Follow-up work goes on `feat/v2` (fast-forwarded to `main`), then a PR.
+
+The owner's Mac runs the release build (`/Applications/Markha.app`, installed 14:07Z); scheduled
+syncs since the cut-over have been clean. v1 is stopped; its LaunchAgent plist, a copy of
+`~/.config/markha` and the bisync workdir are parked in
 `~/Library/Application Support/Markha-v1-backup-2026-12-05/`. **Rollback:** quit v2, turn off its
 login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Library/LaunchAgents/`,
 `launchctl bootstrap gui/$UID <plist>`.
-
-Ready for a first public release except the release itself: universal app (arm64 + x86_64, Intel
-half run under Rosetta), `scripts/package-macos.sh` → `dist/Markha-2.0.0.dmg`, v2 README (install +
-Gatekeeper "Open Anyway" step), log file + "Report a problem" in Settings, CI (`check.yml` on
-`macos-26`, green). No GitHub release published yet (owner's call).
 
 Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
 Settings › Notifications). Raw Mail.ru tokens from before the September fix still sit in
@@ -57,6 +56,9 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - 2026-12-05: the owner's logo (`logo/`) is the brand mark: app icon (v1's blue) and menu bar,
   attention variant for problems. Spec in `docs/design.md` › Brand mark.
 
+- 2026-12-06: Markha 2.0.0 released publicly on GitHub (owner: "merge everything and publish"),
+  `main` = v2. Release = `scripts/package-macos.sh` from `main`, tag `vX.Y.Z`, dmg + sha256.
+
 - 2026-12-05: Yandex Disk is off the "add a cloud" list (owner: keep only clouds that sync like
   Mail.ru). rclone's bisync tests fail on `yandex` almost entirely; Google Drive, OneDrive and Box
   are fully supported, Dropbox only flags accented-name normalization. Re-add Yandex after a real
@@ -88,6 +90,9 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - **Swift 6.3.3 (Xcode 26.6, GitHub's macos-26 default) crashes in IRGen on a method reference
   passed as a `(Bool)` closure** (`Binding(set: setOpenAtLogin)`); Swift 6.4 compiles it. Use a
   plain closure. CI builds with the older compiler, so it catches what a local build can't.
+- **SIGTERM skips Markha's orderly quit, so its rclone outlives it** (seen when stopping demo
+  copies). A crash or `kill` leaves a live rclone holding the bisync lock; the next start then
+  refuses to touch it. Candidate fix: reap stale rclone children on start or handle SIGTERM.
 - **`tracing` with no subscriber is silence.** v2 ran a day writing its engine events nowhere; the
   log now starts before the engine (`start_log`), so even a failed start is on record.
 - **zsh's `log` builtin shadows `/usr/bin/log`**; call it by full path. LaunchServices does not index
@@ -118,11 +123,10 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 
 ## Next up
 
-1. Watch v2's live syncs a few more days (2026-12-06: scheduled runs at 04:15Z and 11:44Z were clean,
-   no `-err` listings); then delete the v1 backup folder and v1's raw-token logs.
-2. Owner's design references → `docs/design.md` → design pass on the Mac app.
+1. Watch v2's live syncs a few more days; then delete the v1 backup folder and v1's raw-token logs.
+2. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
 3. Owner rotates the Mail.ru app password through v2's change-password; scrub raw tokens from the
    two old logs.
 4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-5. With the owner's go: merge `feat/v2` into `main` and publish the 2.0.0 release (dmg + sha256).
+5. Orphaned rclone after a SIGTERM/crash (see Lessons).
 6. The Windows app on the same core.
