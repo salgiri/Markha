@@ -2,6 +2,7 @@
 # Builds Markha.app (v2): Rust core -> XCFramework -> SwiftPM -> app bundle with
 # the pinned rclone inside -> ad-hoc signature (no Apple Developer account).
 # Usage: scripts/build-macos-app.sh [release|debug]   (default: release)
+# A release build runs on Apple Silicon and Intel Macs; a debug build on this Mac's kind only.
 # Output: apps/macos/build/app.noindex/Markha.app (".noindex": Spotlight and the Apps list skip
 # it, so the copy in /Applications stays the only Markha people see)
 set -eu
@@ -21,13 +22,17 @@ rm -rf "$hdr" "$out/MarkhaFFI.xcframework"
 mkdir -p "$hdr"
 cp "$mac/Generated/markha_ffiFFI.h" "$hdr/"
 cp "$mac/Generated/markha_ffiFFI.modulemap" "$hdr/module.modulemap"
-xcodebuild -create-xcframework -library "$root/core/target/$profile/libmarkha_ffi.a" \
+xcodebuild -create-xcframework -library "$root/core/target/macos/$profile/libmarkha_ffi.a" \
   -headers "$hdr" -output "$out/MarkhaFFI.xcframework" >/dev/null
 
-bin="$mac/.build/$profile/Markha"
+archs=""
+[ "$profile" = "release" ] && archs="--arch arm64 --arch x86_64"
+# shellcheck disable=SC2086 # $archs is empty or two flag pairs
+bin="$(swift build -c "$profile" $archs --package-path "$mac" --show-bin-path)/Markha"
 # Without this a failed compile would leave the last good binary to be packaged.
 rm -f "$bin"
-swift build -c "$profile" --package-path "$mac" 2>&1 | grep -E "error|warning: .*Sources/Markha" || true
+# shellcheck disable=SC2086
+swift build -c "$profile" $archs --package-path "$mac" 2>&1 | grep -E "error|warning: .*Sources/Markha" || true
 [ -x "$bin" ] || { echo "swift build failed" >&2; exit 1; }
 
 app="$out/app.noindex/Markha.app"
