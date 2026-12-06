@@ -31,9 +31,11 @@ archs=""
 bin="$(swift build -c "$profile" $archs --package-path "$mac" --show-bin-path)/Markha"
 # Without this a failed compile would leave the last good binary to be packaged.
 rm -f "$bin"
+swift_log="$out/swift-build.log"
 # shellcheck disable=SC2086
-swift build -c "$profile" $archs --package-path "$mac" 2>&1 | grep -E "error|warning: .*Sources/Markha" || true
-[ -x "$bin" ] || { echo "swift build failed" >&2; exit 1; }
+swift build -c "$profile" $archs --package-path "$mac" >"$swift_log" 2>&1 || true
+grep -E "error|warning: .*Sources/Markha" "$swift_log" || true
+[ -x "$bin" ] || { echo "swift build failed; the end of its output:" >&2; tail -30 "$swift_log" >&2; exit 1; }
 
 app="$out/app.noindex/Markha.app"
 rm -rf "$app"
