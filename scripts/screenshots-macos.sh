@@ -28,10 +28,11 @@ for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == pid && (w[kCGW
 SWIFT
 swiftc -O "$work/winid.swift" -o "$work/winid" 2>/dev/null
 
-stop() {
-  pkill -TERM -f "$exe" 2>/dev/null || true; sleep 1.5
-  # SIGTERM skips Markha's orderly quit, so its rclone would outlive it.
-  pkill -TERM -f "rclone bisync $H" 2>/dev/null || true
+stop() { # Markha takes SIGTERM as Quit: a running sync stops cleanly first (up to ~6 s).
+  pkill -TERM -f "$exe" 2>/dev/null || true
+  i=0; while pgrep -f "$exe" >/dev/null; do
+    i=$((i + 1)); [ $i -lt 40 ] || { pkill -KILL -f "$exe"; sleep 1; break; }; sleep 0.5
+  done
 }
 launch() { # extra open(1) arguments
   open -n --env RCLONE_DISABLE=copy --env MARKHA_SANDBOX="$B" --env CFFIXED_USER_HOME="$H" "$@"

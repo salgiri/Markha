@@ -15,8 +15,9 @@ login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Libra
 `launchctl bootstrap gui/$UID <plist>`.
 
 Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
-Settings › Notifications). Raw Mail.ru tokens from before the September fix still sit in
-`launchd.err.log` and `mailrusync.log`. Notebook: `tasks/2026-12-06-v2-release-prep/`.
+Settings › Notifications). The raw Mail.ru tokens in v1's `launchd.err.log` and `mailrusync.log`
+were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
+`tasks/2026-12-06-v2-release-prep/`.
 
 ## Decisions
 
@@ -90,9 +91,14 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - **Swift 6.3.3 (Xcode 26.6, GitHub's macos-26 default) crashes in IRGen on a method reference
   passed as a `(Bool)` closure** (`Binding(set: setOpenAtLogin)`); Swift 6.4 compiles it. Use a
   plain closure. CI builds with the older compiler, so it catches what a local build can't.
-- **SIGTERM skips Markha's orderly quit, so its rclone outlives it** (seen when stopping demo
-  copies). A crash or `kill` leaves a live rclone holding the bisync lock; the next start then
-  refuses to touch it. Candidate fix: reap stale rclone children on start or handle SIGTERM.
+- **A crashed or killed Markha leaves no running rclone** (tested 2026-12-06 with SIGKILL mid-sync):
+  rclone dies of SIGPIPE at its next stderr write (stats every 2 s). It leaves a dead-pid lock
+  (swept before the next run) and `.lst-new` files, which `--recover` handles: the next plain run
+  succeeded. No process reaping needed. SIGTERM is Quit since then (`quitOnSIGTERM`).
+- **Never call `NSApp.terminate` from inside a main-queue block** (a DispatchSource handler) when
+  `applicationShouldTerminate` returns `.terminateLater` and finishes on the MainActor: the main
+  queue is busy running that block, so the reply never comes and the app hangs. Go through
+  `RunLoop.main.perform`.
 - **`tracing` with no subscriber is silence.** v2 ran a day writing its engine events nowhere; the
   log now starts before the engine (`start_log`), so even a failed start is on record.
 - **zsh's `log` builtin shadows `/usr/bin/log`**; call it by full path. LaunchServices does not index
@@ -123,10 +129,8 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 
 ## Next up
 
-1. Watch v2's live syncs a few more days; then delete the v1 backup folder and v1's raw-token logs.
+1. Watch v2's live syncs a few more days; then delete the v1 backup folder.
 2. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
-3. Owner rotates the Mail.ru app password through v2's change-password; scrub raw tokens from the
-   two old logs.
+3. Owner rotates the Mail.ru app password through v2's change-password.
 4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-5. Orphaned rclone after a SIGTERM/crash (see Lessons).
-6. The Windows app on the same core.
+5. The Windows app on the same core.
