@@ -1,6 +1,51 @@
 # Markha — project rules
 
-## Stack (locked)
+Two generations live in this repo. **v2 is where new work goes** (branch `feat/v2`); v1 (`app/`) keeps
+syncing the owner's real cloud until v2 takes over, and only gets fixes.
+
+## v2 stack (locked 2026-12-05, owner delegated the choice)
+
+- **Shared Rust core** `core/crates/markha-core` (Rust 2024 edition, tokio): profiles, per-cloud runner
+  actor, rclone supervision, name repair, skipped files, notification policy. Everything except the UI.
+- **Native UI per platform** on top of the core: SwiftUI on macOS 26 (`apps/macos/`, planned), WinUI 3 /
+  C# on Windows (`apps/windows/`, later). Bindings through UniFFI (Swift built in; C# via NordSecurity's
+  third-party `uniffi-bindgen-cs`).
+- **rclone `bisync`** stays the sync engine: one rclone process per run, `--use-json-log`, structured
+  output parsed in `rclone/log.rs`. Never scrape free text. rclone gets bundled with the app (pinned
+  version) instead of relying on Homebrew.
+- **Dependencies:** a small, vetted set (serde, tokio, unicode-normalization, chrono, thiserror,
+  tracing, libc). Adding one needs a reason in the commit message.
+- `unsafe` is denied crate-wide; the only exceptions live in `src/sys.rs` with SAFETY comments.
+
+## Distribution (owner, 2026-12-05)
+
+- **Public and open source on GitHub**, for other people as well as the owner.
+- **No paid Apple Developer account for now** (maybe later). Builds are ad-hoc signed and not
+  notarized, so everything must work without a Developer ID: notifications, login item, the bundled
+  rclone. README explains the first-launch Gatekeeper step. Notarization is a later add-on, never a
+  dependency.
+- Design decisions and approved exceptions live in `docs/design.md`.
+
+## v2 rules
+
+- **Pre-flight before every commit:** `scripts/check.sh` (500-line guard, `cargo fmt --check`, clippy
+  with `-D warnings`, tests). Size exceptions only via `.guardrails/size-exceptions.txt`, owner-approved.
+- **Tests never touch the real setup.** Every path comes from `Env`; tests use `Env::sandbox`. The real
+  `~/.config/markha` and the live bisync workdir are read only by `markha-cli check`.
+- **Never run v2 against the live cloud while v1 runs.** Two writers on one bisync session is how the
+  baseline was destroyed in August 2026. The engine enforces it: it takes v1's own instance lock
+  (`~/Library/Application Support/Markha/instance.lock`, `flock`) and refuses to start while v1
+  holds it. Cut-over = stop v1 first, then `markha-cli check`.
+- **Generated bindings are never edited or committed.** `scripts/build-core-macos.sh` rebuilds the core
+  and `apps/macos/Generated/`; `scripts/check.sh` also runs `scripts/smoke-macos.sh` (Swift → core →
+  rclone in a sandbox).
+- **Credentials stay with rclone.** Markha stores none; a password reaches rclone on stdin, never in
+  plain text on a command line, and is checked with the provider before anything is saved.
+- **Runner state is owned by the actor.** The UI sends `Command`s and reads `Snapshot`s; no shared locks.
+- Every v1 rule below about filters byte-stability, NFC detection, explainable state and bounded
+  recovery applies to v2 unchanged.
+
+## v1 stack (legacy, frozen)
 
 - **Swift 6 / SwiftPM**, `swift-tools-version:5.9`, platform `macOS 26`.
 - **AppKit shell** (`AppDelegate`, `MenuBarController`, window controllers) +
@@ -10,6 +55,22 @@
 - No third-party dependencies. Keep it that way unless there's a strong reason.
 
 ## Layout
+
+v2:
+
+| Path | Holds |
+|---|---|
+| `core/crates/markha-core/` | the engine: runner actor per cloud, `engine/` manager, watcher, instance lock, `connect/` (providers, sign-in, password change) |
+| `core/crates/markha-cli/` | `check` (read-only look at the live setup), `sync-once` (one supervised sync, no window) |
+| `core/crates/markha-ffi/` | UniFFI bridge the native apps link (`MarkhaEngine` + `EngineObserver`) |
+| `apps/macos/` | Mac app (SwiftPM, macOS 26): `Sources/Markha/` views + `EngineStore`, `Resources/` Info.plist + icon; `Generated/`, `.build/`, `build/` are build output, `Smoke/` the Swift end-to-end check |
+| `scripts/` | `check.sh` pre-flight, `guard.sh` size limit, `build-core-macos.sh`, `smoke-macos.sh`, `fetch-rclone-macos.sh`, `build-macos-app.sh [release\|debug]` → `apps/macos/build/app.noindex/Markha.app` (hidden from Spotlight; install by copying to `/Applications`), `make-icons-macos.sh` (logo → app and menu bar icons) |
+| `logo/` | the owner's logo, the source of every icon: `logotype.svg` (the mark), `attention.svg` (the mark with "!", for problems) |
+
+Demo mode: `MARKHA_SANDBOX=<folder>` runs the app on a sandboxed config/state instead of `~/.config/markha`;
+only then `MARKHA_DEMO_PANE` (`skipped`, `settings`, `add`, `rename`) and `MARKHA_DEMO_CLOUD=<id>` pick the opening screen.
+
+v1:
 
 | Path | Holds |
 |---|---|
