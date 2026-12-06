@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/markha-core", "crates/markha-cli", "crates/markha-ffi"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"

@@ -13,14 +13,24 @@ final class Notifier {
     static let shared = Notifier()
 
     private let queue = DispatchQueue(label: "markha.notifier")
-    private var postedKeys = Set<String>()
+    private let lock = NSLock()
+    private var postedKeys: [String: Date] = [:]
+    /// A problem that is still happening hours later deserves a reminder. Without
+    /// this, one banner is the only warning the user ever gets — even if sync
+    /// stays broken for weeks.
+    private static let repeatAfter: TimeInterval = 6 * 3600
 
     func requestAuthorization() {}
 
-    /// Post a notification unless `key` was already posted (and not yet reset).
+    /// Post a notification unless the same `key` fired recently.
     func notify(title: String, body: String, key: String) {
-        if postedKeys.contains(key) { return }
-        postedKeys.insert(key)
+        lock.lock()
+        if let last = postedKeys[key], Date().timeIntervalSince(last) < Self.repeatAfter {
+            lock.unlock()
+            return
+        }
+        postedKeys[key] = Date()
+        lock.unlock()
         let script = "display notification \(Self.q(body)) with title \(Self.q(title)) sound name \"default\""
         queue.async {
             let p = Process()
@@ -34,7 +44,8 @@ final class Notifier {
     /// Forget all keys with this prefix so the next problem re-notifies. Called
     /// when a profile returns to a healthy state.
     func reset(prefix: String) {
-        postedKeys = postedKeys.filter { !$0.hasPrefix(prefix) }
+        lock.lock(); defer { lock.unlock() }
+        postedKeys = postedKeys.filter { !$0.key.hasPrefix(prefix) }
     }
 
     private static func q(_ s: String) -> String {

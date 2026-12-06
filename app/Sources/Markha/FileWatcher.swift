@@ -21,10 +21,18 @@ final class FileWatcher {
         try? FileManager.default.createDirectory(
             atPath: path, withIntermediateDirectories: true)
 
+        // passRetained + a release callback: FSEvents can fire after the last
+        // Swift reference is gone, and an unretained pointer would then be
+        // dereferenced as a freed object.
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil, release: nil, copyDescription: nil
+            info: Unmanaged.passRetained(self).toOpaque(),
+            retain: nil,
+            release: { info in
+                guard let info else { return }
+                Unmanaged<FileWatcher>.fromOpaque(info).release()
+            },
+            copyDescription: nil
         )
 
         let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
@@ -57,9 +65,15 @@ final class FileWatcher {
         }
         guard let stream else { return }
         FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
+        FSEventStreamInvalidate(stream)   // releases the retained context
         FSEventStreamRelease(stream)
         self.stream = nil
+    }
+
+    deinit {
+        // Belt and braces: a watcher that is dropped without stop() would leave
+        // a live stream pointing at freed memory.
+        if stream != nil { stop() }
     }
 
     func setPaused(_ p: Bool) {

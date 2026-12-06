@@ -34,24 +34,43 @@ final class RcloneAuthorizer {
             completion(r)
         }
 
+        // Both pipes deliver on their own private queues and terminationHandler
+        // on a third, so every touch of these buffers goes through `lock` — the
+        // lock previously guarded only `finished`.
+        func appendOut(_ chunk: String) -> String {
+            lock.lock(); defer { lock.unlock() }
+            stdoutBuf += chunk
+            return stdoutBuf
+        }
+        func appendErr(_ chunk: String) -> String {
+            lock.lock(); defer { lock.unlock() }
+            stderrBuf += chunk
+            return stderrBuf
+        }
+        func snapshot() -> (String, String) {
+            lock.lock(); defer { lock.unlock() }
+            return (stdoutBuf, stderrBuf)
+        }
+
         outPipe.fileHandleForReading.readabilityHandler = { h in
             let chunk = String(decoding: h.availableData, as: UTF8.self)
             guard !chunk.isEmpty else { return }
-            stdoutBuf += chunk
-            if let json = Self.extractToken(stdoutBuf) { finish(.success(json)) }
+            let buf = appendOut(chunk)
+            if let json = Self.extractToken(buf) { finish(.success(json)) }
         }
         errPipe.fileHandleForReading.readabilityHandler = { h in
             let chunk = String(decoding: h.availableData, as: UTF8.self)
             guard !chunk.isEmpty else { return }
-            stderrBuf += chunk
-            if let url = Self.extractAuthURL(stderrBuf) { onWaiting(url) }
+            let buf = appendErr(chunk)
+            if let url = Self.extractAuthURL(buf) { onWaiting(url) }
         }
 
         p.terminationHandler = { proc in
-            if let json = Self.extractToken(stdoutBuf) { finish(.success(json)) }
+            let (out, errText) = snapshot()
+            if let json = Self.extractToken(out) { finish(.success(json)) }
             else {
                 finish(.failure(NSError(domain: "rclone.authorize", code: Int(proc.terminationStatus),
-                    userInfo: [NSLocalizedDescriptionKey: stderrBuf.isEmpty ? "Sign-in did not complete." : stderrBuf])))
+                    userInfo: [NSLocalizedDescriptionKey: errText.isEmpty ? "Sign-in did not complete." : errText])))
             }
         }
 

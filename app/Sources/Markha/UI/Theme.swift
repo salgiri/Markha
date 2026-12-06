@@ -14,9 +14,14 @@ enum Theme {
         case .paused:
             return .init(label: "Paused", symbol: "pause.circle.fill", color: .secondary, detail: nil)
         case .needsResync:
-            return .init(label: "Needs recovery", symbol: "arrow.clockwise.circle.fill", color: .orange, detail: "First sync or interrupted — a safe re-check.")
+            return .init(label: "Needs recovery", symbol: "arrow.clockwise.circle.fill", color: .orange, detail: "Markha lost track of what matched. Click Recover to re-check both sides; nothing is deleted.")
         case .blocked(let n):
             return .init(label: "\(n) skipped", symbol: "exclamationmark.triangle.fill", color: .yellow, detail: "The rest synced fine.")
+        case .retrying(let when):
+            let f = DateFormatter(); f.timeStyle = .short
+            return .init(label: "Retrying at \(f.string(from: when))",
+                         symbol: "clock.arrow.circlepath", color: .orange,
+                         detail: "The last attempt failed. Markha will try again on its own — or click Sync now.")
         case .error(let m):
             return .init(label: "Sync error", symbol: "xmark.octagon.fill", color: .red, detail: m)
         }
@@ -68,7 +73,7 @@ struct ProviderIcon: View {
             // PDF preferred (vector); PNG fallback for logos whose SVG uses masks
             // that render blank as a PDF in NSImage (e.g. Google Drive).
             for ext in ["pdf", "png"] {
-                if let url = Bundle.module.url(forResource: n, withExtension: ext),
+                if let url = AppResources.url(forResource: n, withExtension: ext),
                    let img = NSImage(contentsOf: url) {
                     cache[n] = img
                     return img
@@ -82,6 +87,6 @@ struct ProviderIcon: View {
 extension SyncStatus {
     var isSyncing: Bool { if case .syncing = self { return true }; return false }
     var isProblem: Bool {
-        switch self { case .error, .needsResync, .blocked: return true; default: return false }
+        switch self { case .error, .needsResync, .blocked, .retrying: return true; default: return false }
     }
 }

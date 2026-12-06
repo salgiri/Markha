@@ -1,0 +1,50 @@
+# The pre-flight every commit gets locally (scripts/check.sh), on GitHub's macOS 26 runner: size
+# guard, formatting, lints, tests, the Swift end-to-end smoke test and the Mac app build.
+name: Check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+            apps/macos/build/rclone-v*
+          key: check-${{ runner.os }}-${{ hashFiles('core/Cargo.lock', 'scripts/fetch-rclone-macos.sh') }}
+          restore-keys: check-${{ runner.os }}-
+
+      # The pinned, checksummed rclone the app ships. On PATH, so the tests that need a real rclone
+      # run instead of skipping.
+      - name: rclone
+        run: scripts/fetch-rclone-macos.sh
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          cargo --version
+
+      - name: Check
+        run: PATH="$PWD/apps/macos/build:$PATH" scripts/check.sh

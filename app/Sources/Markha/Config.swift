@@ -114,7 +114,11 @@ struct Config: Codable, Equatable {
         Self.configBaseDir.appendingPathComponent("profiles/\(id.isEmpty ? "default" : id)")
     }
     var filtersURL: URL { profileDir.appendingPathComponent("filters.txt") }
+    /// Legacy plain-text quarantine (paths only). Migrated into `skippedURL` on
+    /// first read and then removed.
     var quarantineURL: URL { profileDir.appendingPathComponent("quarantine.txt") }
+    /// Skipped files with their reasons.
+    var skippedURL: URL { profileDir.appendingPathComponent("skipped.json") }
 
     var remote: String { "\(remoteName):\(remotePath)" }
 
@@ -134,7 +138,23 @@ struct Config: Codable, Equatable {
             lines.append("- \(e)")
         }
         for path in loadQuarantine() {
-            lines.append("- /\(Self.escapeGlob(path))")
+            // Emit the stored spelling AND its NFC form. The pre-run repair
+            // rewrites decomposed names on disk, so an entry recorded under the
+            // old spelling would silently stop matching and let the poison file
+            // back into the sync. Glob matching is byte-based; canonical
+            // equivalence buys nothing here.
+            var spellings = [path]
+            let nfc = path.precomposedStringWithCanonicalMapping
+            if !nfc.unicodeScalars.elementsEqual(path.unicodeScalars) { spellings.append(nfc) }
+            for spelling in spellings {
+                let e = Self.escapeGlob(spelling)
+                // Both forms: the entry itself, and — when it is a directory —
+                // its contents. rclone descends into an excluded folder
+                // otherwise, and a quarantined poison *folder* would wedge every
+                // run forever.
+                lines.append("- /\(e)")
+                lines.append("- /\(e)/**")
+            }
         }
         lines.append("+ **")
         let content = lines.joined(separator: "\n") + "\n"
@@ -160,29 +180,105 @@ struct Config: Codable, Equatable {
         return collapsed.isEmpty ? "profile" : collapsed
     }
 
-    // MARK: - Quarantine (per-profile)
+    // MARK: - Skipped files (per-profile)
 
-    func loadQuarantine() -> [String] {
-        guard let text = try? String(contentsOf: quarantineURL, encoding: .utf8) else { return [] }
-        return text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+    /// Every file the sync could not carry across, newest last.
+    func loadSkipped() -> [SkippedFile] {
+        migrateLegacyQuarantineIfNeeded()
+        return SkipStore.shared.entries(at: skippedURL)
     }
 
+    /// Just the paths excluded from sync — what the filters file is built from.
+    func loadQuarantine() -> [String] {
+        loadSkipped().filter { $0.excluded }.map { $0.path }
+    }
+
+    /// Record files as skipped. Existing paths are refreshed (reason, detail,
+    /// `lastSeen`) rather than duplicated. Returns only the genuinely new ones,
+    /// so callers can tell "found something new" from "saw the same thing again".
+    /// Every mutation goes through `SkipStore.mutate`, which holds its lock
+    /// across the read AND the write. Doing load-then-write as two locked calls
+    /// loses updates: the engine queue records failures while the main thread
+    /// removes entries from the same list, and whichever writes second silently
+    /// reinstates what the other just changed — which for `excluded` entries
+    /// means re-quarantining a file the user asked to retry.
+    ///
+    /// Migration runs first, outside the lock: it mutates the store itself, and
+    /// `NSLock` is not recursive.
     @discardableResult
-    func addToQuarantine(_ paths: [String]) -> [String] {
-        var existing = loadQuarantine()
-        let known = Set(existing)
-        let fresh = paths.filter { !$0.isEmpty && !known.contains($0) }
-        guard !fresh.isEmpty else { return [] }
-        existing.append(contentsOf: fresh)
-        try? FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
-        try? (existing.joined(separator: "\n") + "\n").write(to: quarantineURL, atomically: true, encoding: .utf8)
+    func addSkipped(_ entries: [SkippedFile]) -> [SkippedFile] {
+        guard !entries.isEmpty else { return [] }
+        migrateLegacyQuarantineIfNeeded()
+        var fresh: [SkippedFile] = []
+        SkipStore.shared.mutate(at: skippedURL) { list in
+            var list = list
+            var index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.path, $0) })
+            for var entry in entries where !entry.path.isEmpty {
+                if let i = index[entry.path] {
+                    let existing = list[i]
+                    entry.firstSeenEpoch = existing.firstSeenEpoch
+                    // Never demote an excluded entry back to a transient one.
+                    entry.excluded = existing.excluded || entry.excluded
+                    list[i] = entry
+                } else {
+                    index[entry.path] = list.count
+                    list.append(entry)
+                    fresh.append(entry)
+                }
+            }
+            return list
+        }
         return fresh
     }
 
+    /// Drop specific paths from the skip list (per-file "Retry").
+    func removeSkipped(paths: [String]) {
+        guard !paths.isEmpty else { return }
+        migrateLegacyQuarantineIfNeeded()
+        let drop = Set(paths)
+        SkipStore.shared.mutate(at: skippedURL) { $0.filter { !drop.contains($0.path) } }
+    }
+
+    /// Forget the transient (non-excluded) failures — called after a clean run.
+    func clearTransientSkipped() {
+        migrateLegacyQuarantineIfNeeded()
+        SkipStore.shared.mutate(at: skippedURL) { list in
+            list.contains { !$0.excluded } ? list.filter { $0.excluded } : list
+        }
+    }
+
     func clearQuarantine() {
+        SkipStore.shared.write([], to: skippedURL)
         try? FileManager.default.removeItem(at: quarantineURL)
+    }
+
+    /// One-shot upgrade of the old paths-only `quarantine.txt`. Entry order is
+    /// preserved so the regenerated filters file stays byte-identical and bisync
+    /// doesn't demand a --resync over the migration alone.
+    private func migrateLegacyQuarantineIfNeeded() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: quarantineURL.path) else { return }
+        defer { try? fm.removeItem(at: quarantineURL) }
+        guard let text = try? String(contentsOf: quarantineURL, encoding: .utf8) else { return }
+        let paths = text.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !paths.isEmpty else { return }
+
+        var list = SkipStore.shared.entries(at: skippedURL)
+        let known = Set(list.map { $0.path })
+        let stamp = ((try? fm.attributesOfItem(atPath: quarantineURL.path))?[.modificationDate] as? Date)
+            ?? Date()
+        for path in paths where !known.contains(path) {
+            list.append(SkippedFile(
+                path: path, reason: .invalidName,
+                detail: "Quarantined by an earlier version of Markha — the cloud rejected this name.",
+                excluded: true,
+                firstSeenEpoch: stamp.timeIntervalSince1970,
+                lastSeenEpoch: stamp.timeIntervalSince1970))
+        }
+        SkipStore.shared.write(list, to: skippedURL)
+        Logger.shared.info("migrated \(paths.count) quarantined path(s) → skipped.json")
     }
 }
 
@@ -191,30 +287,70 @@ struct Config: Codable, Equatable {
 struct AppConfig: Codable, Equatable {
     var profiles: [Config]
 
-    static func load() -> AppConfig {
-        // Fresh install (no config yet) → no clouds → onboarding empty state.
-        guard let data = try? Data(contentsOf: Config.configURL) else {
-            return AppConfig(profiles: [])
+    /// Why a load produced no profiles. "The file isn't there" and "the file is
+    /// there but I couldn't parse it" must never be conflated: treating a
+    /// half-written or corrupt config as "user has zero clouds" and persisting
+    /// that back erases every profile the user owns.
+    enum LoadOutcome: Equatable {
+        case loaded(AppConfig)
+        case absent
+        case unreadable(String)
+    }
+
+    static func loadOutcome() -> LoadOutcome {
+        let url = Config.configURL
+        guard FileManager.default.fileExists(atPath: url.path) else { return .absent }
+        guard let data = try? Data(contentsOf: url) else {
+            return .unreadable("config.json exists but could not be read")
         }
+        if data.isEmpty { return .unreadable("config.json is empty") }
         // New format: { "profiles": [ … ] }
         if let ac = try? JSONDecoder().decode(AppConfig.self, from: data) {
-            return ac.normalized()
+            return .loaded(ac.normalized())
         }
         // Legacy flat single-profile format → wrap it.
         if let one = try? JSONDecoder().decode(Config.self, from: data) {
             Logger.shared.info("migrating flat config.json → profiles[]")
-            return AppConfig(profiles: [one]).normalized()
+            return .loaded(AppConfig(profiles: [one]).normalized())
         }
-        return AppConfig(profiles: [])
+        return .unreadable("config.json did not decode as JSON")
     }
 
+    /// Convenience for the cold-start path, where "absent" legitimately means a
+    /// fresh install. Callers that reconcile a *running* set must use
+    /// `loadOutcome()` and refuse to act on `.unreadable`.
+    static func load() -> AppConfig {
+        switch loadOutcome() {
+        case .loaded(let ac): return ac
+        case .absent:         return AppConfig(profiles: [])
+        case .unreadable(let why):
+            Logger.shared.error("config.json unreadable (\(why)); starting with no profiles rather than overwriting it")
+            return AppConfig(profiles: [])
+        }
+    }
+
+    /// Atomic: a torn write is exactly how a config gets "corrupted", and the
+    /// other side of that race is a reader that decodes garbage.
     func save() {
         try? FileManager.default.createDirectory(at: Config.configBaseDir, withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(self) {
-            try? data.write(to: Config.configURL)
+        guard let data = try? enc.encode(self) else { return }
+        do {
+            try data.write(to: Config.configURL, options: .atomic)
+        } catch {
+            Logger.shared.error("failed to save config.json: \(error)")
         }
+    }
+
+    /// Keep one generation of the last known-good config so a corrupt file is
+    /// recoverable by hand rather than only by re-adding every cloud.
+    func backup() {
+        guard !profiles.isEmpty else { return }
+        let dst = Config.configBaseDir.appendingPathComponent("config.backup.json")
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(self) { try? data.write(to: dst, options: .atomic) }
     }
 
     /// Ensure every profile has a non-empty, unique id and a name.
