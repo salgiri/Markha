@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitOnSIGTERM()
         Notifications.shared.setUp()
         EngineStore.shared.start()
+        Updates.shared.start()
         LoginItem.enableOnFirstLaunch()
         if openedByPerson { EngineStore.shared.showMainWindow(nil) }
     }

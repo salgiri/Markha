@@ -60,6 +60,23 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Once per version (`Updates` decides); a click opens the release page.
+    func postNewVersion(_ version: String, page: URL) {
+        let content = UNMutableNotificationContent()
+        content.title = "Markha \(version) is available"
+        content.body = "Download it from GitHub and put it in Applications in place of this one. Your clouds stay."
+        content.userInfo = ["releasePage": page.absoluteString]
+        let request = UNNotificationRequest(identifier: "new-version", content: content, trigger: nil)
+        Task {
+            do {
+                try await UNUserNotificationCenter.current().add(request)
+                AppLog.note("notification posted: new version \(version)")
+            } catch {
+                AppLog.note("notification not posted: \(error.localizedDescription)")
+            }
+        }
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -67,12 +84,17 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         [.banner, .list, .sound]
     }
 
-    /// A click on a banner opens that cloud.
+    /// A click on a banner opens that cloud, or the release page of a new version.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let cloudId = response.notification.request.content.userInfo["cloudId"] as? String
+        let info = response.notification.request.content.userInfo
+        if let page = (info["releasePage"] as? String).flatMap(URL.init(string:)) {
+            await MainActor.run { _ = NSWorkspace.shared.open(page) }
+            return
+        }
+        let cloudId = info["cloudId"] as? String
         await MainActor.run { EngineStore.shared.showMainWindow(cloudId) }
     }
 }

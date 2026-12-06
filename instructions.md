@@ -66,6 +66,7 @@ v2:
 | `apps/macos/` | Mac app (SwiftPM, macOS 26): `Sources/Markha/` views + `EngineStore`, `Resources/` Info.plist + icon; `Generated/`, `.build/`, `build/` are build output, `Smoke/` the Swift end-to-end check |
 | `scripts/` | `check.sh` pre-flight, `guard.sh` size limit, `build-core-macos.sh`, `smoke-macos.sh`, `fetch-rclone-macos.sh`, `build-macos-app.sh [release\|debug]` → `apps/macos/build/app.noindex/Markha.app` (hidden from Spotlight; install by copying to `/Applications`; release = universal arm64 + x86_64, debug = this Mac only), `package-macos.sh` → `dist/Markha-<version>.dmg` + `.sha256` for a GitHub release, `make-icons-macos.sh` (logo → app and menu bar icons) |
 | `scripts/screenshots-macos.sh` | regenerates the README screenshots (`docs/images/<scene>-light/-dark.png`) from the real app in demo mode; run it after any visible UI change |
+| `apps/macos/Sources/Markha/Updates.swift` | the daily new-version check (GitHub `releases/latest`); the core's `update.rs` reads the answer. Demo copies check too but never notify or write the real preferences; `MARKHA_DEMO_NEWER=2.1.0` fakes a newer release |
 | `.github/workflows/check.yml` | CI: `check.sh` on `macos-26` for every push and PR, pinned rclone on `PATH` |
 | `~/Library/Logs/Markha/markha.log` | v2's log (`markha-core/src/logfile.rs`): info+, redacted, 0600, rotates at 5 MB to `markha.1.log`; started by `start_log` before the engine |
 | `logo/` | the owner's logo, the source of every icon: `logotype.svg` (the mark), `attention.svg` (the mark with "!", for problems) |

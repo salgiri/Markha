@@ -25,6 +25,7 @@ pub mod redact;
 pub mod runner;
 pub mod skipped;
 pub mod status;
+pub mod update;
 pub mod watcher;
 
 mod fsutil;

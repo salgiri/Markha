@@ -45,6 +45,23 @@ struct AppSettingsView: View {
                 Text("The log lists file and folder names, never passwords. Look it over before you attach it.")
             }
             Section {
+                Toggle(
+                    "Check for new versions",
+                    isOn: Binding(get: { updates.checkAutomatically }, set: { updates.setCheckAutomatically($0) })
+                )
+                LabeledContent(updateText) {
+                    HStack(spacing: 12) {
+                        if let new = updates.newVersion {
+                            Button("Download") { NSWorkspace.shared.open(new.page) }
+                        }
+                        Button("Check now") { Task { await updates.check() } }
+                            .disabled(updates.state == .checking)
+                    }
+                }
+            } footer: {
+                Text("Once a day Markha asks GitHub for its latest version. Nothing about your files or clouds is sent.")
+            }
+            Section {
                 LabeledContent("Version", value: Bundle.main.version)
                 LabeledContent("rclone", value: Bundle.main.bundledRclone == nil ? "Installed on this Mac" : "Built in")
                 if let sandbox = store.sandboxRoot {
@@ -58,6 +75,18 @@ struct AppSettingsView: View {
         .task {
             await Notifications.shared.refreshPermission()
             notificationsAllowed = Notifications.shared.allowed
+        }
+    }
+
+    private var updates: Updates { .shared }
+
+    private var updateText: String {
+        switch updates.state {
+        case .notChecked: "Not checked yet"
+        case .checking: "Checking"
+        case .upToDate: "This is the latest version"
+        case .available(let version, _): "Markha \(version) is available"
+        case .failed(let reason): "Couldn't check: \(reason)"
         }
     }
 

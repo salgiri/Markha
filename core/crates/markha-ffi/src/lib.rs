@@ -7,6 +7,7 @@
 
 mod connect;
 mod types;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -23,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use connect::*;
 pub use types::*;
+pub use update::*;
 
 uniffi::setup_scaffolding!();
 

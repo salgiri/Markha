@@ -57,6 +57,11 @@ were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
 - 2026-12-05: the owner's logo (`logo/`) is the brand mark: app icon (v1's blue) and menu bar,
   attention variant for problems. Spec in `docs/design.md` › Brand mark.
 
+- 2026-12-06: Update notice (owner approved): daily check of GitHub `releases/latest`, on by
+  default, off in Settings. The app fetches (URLSession, no HTTP crate in the core); the core reads
+  the answer (`markha-core/src/update.rs`), opens only `github.com/salgiri/Markha/releases/` links.
+  One notification per version, plus the menu and Settings. No self-update: needs a Developer ID.
+
 - 2026-12-06: Markha 2.0.0 released publicly on GitHub (owner: "merge everything and publish"),
   `main` = v2. Release = `scripts/package-macos.sh` from `main`, tag `vX.Y.Z`, dmg + sha256.
 
@@ -129,8 +134,10 @@ were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
 
 ## Next up
 
-1. Watch v2's live syncs a few more days; then delete the v1 backup folder.
-2. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
-3. Owner rotates the Mail.ru app password through v2's change-password.
-4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-5. The Windows app on the same core.
+1. Release 2.1.0 (owner's go): copies of 2.0.0 have no update notice, so they never hear of later
+   versions. The sooner it ships, the fewer people stay stuck on 2.0.0.
+2. Watch v2's live syncs a few more days; then delete the v1 backup folder.
+3. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
+4. Owner rotates the Mail.ru app password through v2's change-password.
+5. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
+6. The Windows app on the same core.
