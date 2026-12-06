@@ -1,32 +1,23 @@
 # Markha — rolling state
 
-## Sitrep (2026-12-05, evening)
+## Sitrep (2026-12-06)
 
-**v2 is live since 2026-12-05 14:15Z** (`/Applications/Markha.app`, login item). v1 stopped cleanly
-while idle; its LaunchAgent plist is parked with a backup of `~/.config/markha` and the bisync workdir
-in `~/Library/Application Support/Markha-v1-backup-2026-12-05/`. `markha-cli check` said "take over
-without a re-check"; v2 opened on v1's state (Up to date). **Rollback:** quit v2, turn off its login
-item, rebuild v1 (`app/scripts/build.sh`; its old build was deleted 2026-12-05 at the owner's request,
-only `/Applications/Markha.app` stays), move the plist back to `~/Library/LaunchAgents/`,
+**v2 is live since 2026-12-05 14:15Z** (`/Applications/Markha.app`, login item, universal build
+installed 2026-12-06 13:34Z) and **committed on `feat/v2`** (pushed; `main` still holds v1, merge only
+on the owner's word). Scheduled live syncs on 2026-12-06 (04:15Z, 11:44Z) were clean. v1 is stopped;
+its LaunchAgent plist, a copy of `~/.config/markha` and the bisync workdir are parked in
+`~/Library/Application Support/Markha-v1-backup-2026-12-05/`. **Rollback:** quit v2, turn off its
+login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Library/LaunchAgents/`,
 `launchctl bootstrap gui/$UID <plist>`.
-Owner still has to allow Markha in System Settings › Notifications (stored refusal, see Lessons).
 
-v2 on branch `feat/v2`, uncommitted. Shared Rust core + native UI per platform. Owner: no paid Apple
-account for now (public GitHub, ad-hoc signed), native controls approved, Markha is for other people
-too, v1 may be switched out whenever needed. Done in `core/`: sync engine, per-cloud runner actor,
-engine manager, folder watcher, instance lock shared with v1, `connect/` (sign-in, password change),
-`markha-cli check|sync-once`, `markha-ffi` (UniFFI 0.33). Pinned rclone 1.74.2 bundled. 59 tests
-green. **First live run (2026-12-05 13:14–13:20Z)** synced the real cloud via `markha-cli sync-once`;
-v1 restarted cleanly on v2's state.
+Ready for a first public release except the release itself: universal app (arm64 + x86_64, Intel
+half run under Rosetta), `scripts/package-macos.sh` → `dist/Markha-2.0.0.dmg`, v2 README (install +
+Gatekeeper "Open Anyway" step), log file + "Report a problem" in Settings, CI (`check.yml` on
+`macos-26`). No GitHub release published yet (owner's call).
 
-**Mac app (`apps/macos/`, provisional design: owner's references not in yet):** menu bar icon +
-popover, main window (sidebar of clouds, status / held-out files / settings panes, add-a-cloud flow),
-app settings, login item, native notifications, Quit waits for rclone. Reviewed on demo data
-(`MARKHA_SANDBOX`) in every state; never run against the live cloud while v1 runs (the lock refuses).
-Not yet: x86_64 build of the core, design pass. Notebook:
-`tasks/2026-12-05-markha-v2-rewrite-proposal/`.
-
-Raw Mail.ru tokens from before the September fix still sit in `launchd.err.log` and `mailrusync.log`.
+Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
+Settings › Notifications). Raw Mail.ru tokens from before the September fix still sit in
+`launchd.err.log` and `mailrusync.log`. Notebook: `tasks/2026-12-06-v2-release-prep/`.
 
 ## Decisions
 
@@ -91,6 +82,11 @@ Raw Mail.ru tokens from before the September fix still sit in `launchd.err.log` 
   `app.markha.Markha` has a stored refusal (any binary under that id gets "Notifications are not
   allowed for this application" and banners show "as none"); fresh Macs are unaffected. Fix there:
   System Settings › Notifications › Markha, or reset the id's notification state.
+- **macOS 26 toolbars overflow silently.** A wider principal item (the segmented picker with
+  "Skipped files (1)") pushed Pause and Sync into the `>>` menu at the default 880 pt width. Check
+  toolbars with the longest label a state can produce; keep labels short.
+- **`tracing` with no subscriber is silence.** v2 ran a day writing its engine events nowhere; the
+  log now starts before the engine (`start_log`), so even a failed start is on record.
 - **zsh's `log` builtin shadows `/usr/bin/log`**; call it by full path. LaunchServices does not index
   apps under `/private/tmp`, so notification tests need the app in `~/Applications` or similar.
 - **Syncing status does not mean rclone has started.** The pre-run repair and filters write come
@@ -125,4 +121,5 @@ Raw Mail.ru tokens from before the September fix still sit in `launchd.err.log` 
 3. Owner rotates the Mail.ru app password through v2's change-password; scrub raw tokens from the
    two old logs.
 4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-5. Universal core (x86_64 target), README for v2 (Gatekeeper step; no Yandex), then the Windows app.
+5. With the owner's go: merge `feat/v2` into `main` and publish the 2.0.0 release (dmg + sha256).
+6. The Windows app on the same core.

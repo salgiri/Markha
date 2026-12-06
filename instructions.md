@@ -64,11 +64,14 @@ v2:
 | `core/crates/markha-cli/` | `check` (read-only look at the live setup), `sync-once` (one supervised sync, no window) |
 | `core/crates/markha-ffi/` | UniFFI bridge the native apps link (`MarkhaEngine` + `EngineObserver`) |
 | `apps/macos/` | Mac app (SwiftPM, macOS 26): `Sources/Markha/` views + `EngineStore`, `Resources/` Info.plist + icon; `Generated/`, `.build/`, `build/` are build output, `Smoke/` the Swift end-to-end check |
-| `scripts/` | `check.sh` pre-flight, `guard.sh` size limit, `build-core-macos.sh`, `smoke-macos.sh`, `fetch-rclone-macos.sh`, `build-macos-app.sh [release\|debug]` → `apps/macos/build/app.noindex/Markha.app` (hidden from Spotlight; install by copying to `/Applications`), `make-icons-macos.sh` (logo → app and menu bar icons) |
+| `scripts/` | `check.sh` pre-flight, `guard.sh` size limit, `build-core-macos.sh`, `smoke-macos.sh`, `fetch-rclone-macos.sh`, `build-macos-app.sh [release\|debug]` → `apps/macos/build/app.noindex/Markha.app` (hidden from Spotlight; install by copying to `/Applications`; release = universal arm64 + x86_64, debug = this Mac only), `package-macos.sh` → `dist/Markha-<version>.dmg` + `.sha256` for a GitHub release, `make-icons-macos.sh` (logo → app and menu bar icons) |
+| `.github/workflows/check.yml` | CI: `check.sh` on `macos-26` for every push and PR, pinned rclone on `PATH` |
+| `~/Library/Logs/Markha/markha.log` | v2's log (`markha-core/src/logfile.rs`): info+, redacted, 0600, rotates at 5 MB to `markha.1.log`; started by `start_log` before the engine |
 | `logo/` | the owner's logo, the source of every icon: `logotype.svg` (the mark), `attention.svg` (the mark with "!", for problems) |
 
 Demo mode: `MARKHA_SANDBOX=<folder>` runs the app on a sandboxed config/state instead of `~/.config/markha`;
-only then `MARKHA_DEMO_PANE` (`skipped`, `settings`, `add`, `rename`) and `MARKHA_DEMO_CLOUD=<id>` pick the opening screen.
+only then `MARKHA_DEMO_PANE` (`skipped`, `settings`, `add`, `rename`, `appsettings`) and `MARKHA_DEMO_CLOUD=<id>` pick the opening screen.
+A demo run logs to `<sandbox>/logs/markha.log`.
 
 v1:
 
