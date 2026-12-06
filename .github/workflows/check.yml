@@ -40,5 +40,11 @@ jobs:
       - name: rclone
         run: scripts/fetch-rclone-macos.sh
 
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          cargo --version
+
       - name: Check
         run: PATH="$PWD/apps/macos/build:$PATH" scripts/check.sh

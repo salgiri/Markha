@@ -11,7 +11,9 @@ struct AppSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open Markha at login", isOn: Binding(get: { openAtLogin }, set: setOpenAtLogin))
+                // A closure, not `set: setOpenAtLogin`: Xcode 26's default Swift crashes in IR generation on
+                // that method reference (found by CI; newer Swift compiles it).
+                Toggle("Open Markha at login", isOn: Binding(get: { openAtLogin }, set: { setOpenAtLogin($0) }))
                 if let loginFailure {
                     Text(loginFailure).foregroundStyle(.red)
                 }
@@ -33,11 +35,11 @@ struct AppSettingsView: View {
             }
             Section {
                 LabeledContent("Log") {
-                    Button("Show in Finder", action: AppLog.showInFinder)
+                    Button("Show in Finder") { AppLog.showInFinder() }
                         .disabled(AppLog.file == nil)
                 }
                 LabeledContent("Something not working?") {
-                    Button("Report a problem", action: AppLog.reportProblem)
+                    Button("Report a problem") { AppLog.reportProblem() }
                 }
             } footer: {
                 Text("The log lists file and folder names, never passwords. Look it over before you attach it.")
