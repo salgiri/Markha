@@ -2,8 +2,10 @@
 
 ## Third‑party software
 
-Markha invokes **[rclone](https://rclone.org)** (MIT License) as an external
-process. rclone is not bundled or linked; users install it themselves.
+Markha runs **[rclone](https://rclone.org)** (MIT License, © 2012 Nick Craig-Wood) as a
+separate process; it is never linked. v1 uses an rclone the user installed. v2 ships a pinned,
+checksum-verified rclone inside the app (`scripts/fetch-rclone-macos.sh`), with rclone's full
+licence text beside it as `rclone-COPYING`.
 
 ## Trademarks & brand logos
 

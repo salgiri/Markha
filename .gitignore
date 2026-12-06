@@ -13,3 +13,11 @@ tasks/
 # Local editor / OS cruft
 *.swp
 *~
+
+# v2 Rust build output
+core/target/
+
+# Generated from core/crates/markha-ffi by scripts/build-core-macos.sh
+apps/macos/Generated/
+apps/macos/build/
+apps/macos/.build/
