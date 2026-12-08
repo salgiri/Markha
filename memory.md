@@ -2,11 +2,13 @@
 
 ## Sitrep (2026-12-08)
 
-**Markha 2.1.0** (owner: "release 2.1.0 and install"): files deleted here stay deleted through a
+**Markha 2.1.0 is public and runs on the owner's Mac** (installed 11:11Z 2026-12-08; release
+`v2.1.0` = `main` 604ad79, PR #2, dmg + sha256). It brings: files deleted here stay deleted through a
 full re-check, listing errors retry without `--resync`, the new-version notice, quit on SIGTERM.
-Released from `main` like 2.0.0 (`scripts/package-macos.sh`, tag, dmg + sha256), installed on the
-owner's Mac in place of 2.0.0. The 35 files two re-checks restored on 2026-12-08 (one folder of the
-owner's cloud) go back to the Trash once 2.1.0 runs. Notebook: `tasks/2026-12-08-deletions-come-back/`.
+The 35 files two 2.0.0 re-checks restored that morning (one folder of the owner's cloud) went back
+to the Trash after the last 2.0.0 re-check succeeded; 2.1.0's first sync (plain, 11:17Z) deleted
+them in the cloud. The 2.0.0 bundle is parked in the session scratchpad only.
+Notebook: `tasks/2026-12-08-deletions-come-back/`.
 
 Mail.ru answers some folder listings with `file error 400` several times a day; with 2.1.0 that is a
 plain retry, not a re-check. v1 is stopped; its backup is in
@@ -148,10 +150,8 @@ Notifications).
 
 ## Next up
 
-1. Release 2.1.0 (owner's go): copies of 2.0.0 have no update notice, so they never hear of later
-   versions. The sooner it ships, the fewer people stay stuck on 2.0.0.
-2. Watch v2's live syncs a few more days; then delete the v1 backup folder.
-3. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
-4. Owner rotates the Mail.ru app password through v2's change-password.
-5. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-6. The Windows app on the same core.
+1. Watch 2.1.0's live syncs a few days (Mail.ru 400s should now be plain retries, no re-checks); then delete the v1 backup folder.
+2. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
+3. Owner rotates the Mail.ru app password through v2's change-password.
+4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
+5. The Windows app on the same core.
