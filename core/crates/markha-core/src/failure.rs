@@ -113,6 +113,12 @@ impl ErrorText {
             || self.has("error reading destination directory")
     }
 
+    /// bisync's own verdict that only a re-check can continue. With
+    /// `--resilient` it says "retryable without --resync" otherwise.
+    pub fn demands_resync(&self) -> bool {
+        self.has("must run --resync")
+    }
+
     pub fn is_baseline_lost(&self, exit_code: i32) -> bool {
         (exit_code == 2 || exit_code == 7)
             && (self.has("cannot find prior")

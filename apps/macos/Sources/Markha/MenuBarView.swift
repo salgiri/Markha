@@ -26,6 +26,14 @@ struct MenuBarView: View {
                 Text("Markha isn't syncing").font(.headline)
                 Text("Open Markha to see why.").foregroundStyle(.secondary)
             }
+            if let new = Updates.shared.newVersion {
+                Divider()
+                HStack {
+                    Text("Markha \(new.version) is available")
+                    Spacer()
+                    Button("Download") { NSWorkspace.shared.open(new.page) }
+                }
+            }
             Divider()
             HStack {
                 Button("Open Markha") { store.showMainWindow(nil) }

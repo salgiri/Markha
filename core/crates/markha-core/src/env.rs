@@ -23,6 +23,10 @@ pub struct Env {
     pub instance_lock: PathBuf,
     /// Where `markha.log` lives.
     pub log_dir: PathBuf,
+    /// Where files Markha deletes for the person go: `None` is the system
+    /// Trash. A sandbox keeps its own, so tests and demo copies never put
+    /// anything in the real one.
+    pub trash_dir: Option<PathBuf>,
 }
 
 impl Env {
@@ -40,6 +44,7 @@ impl Env {
             rclone_config: None,
             instance_lock: app_state_dir(&home).join("instance.lock"),
             log_dir: log_dir(&home),
+            trash_dir: None,
         })
     }
 
@@ -52,6 +57,7 @@ impl Env {
             rclone_config: Some(root.join("rclone.conf")),
             instance_lock: root.join("instance.lock"),
             log_dir: root.join("logs"),
+            trash_dir: Some(root.join("Trash")),
         }
     }
 

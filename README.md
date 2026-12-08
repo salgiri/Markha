@@ -114,6 +114,13 @@ On first launch Markha asks to send notifications; allow them to hear when a clo
 It also adds itself to your login items, because clouds sync only while Markha is open. You can turn
 that off in Markha's Settings.
 
+### Updating
+
+When a new version is out, Markha says so in its menu and in Settings, and once in a notification.
+Download it, choose **Quit Markha**, and drag the new one into Applications in place of the old.
+Your clouds and settings stay. macOS asks you to confirm the new copy once, as on first install.
+Markha can't update itself: that also needs the paid developer account.
+
 ## Your data
 
 - **Passwords and sign-in tokens stay with rclone**, the open-source sync engine Markha runs, in its
@@ -123,8 +130,15 @@ that off in Markha's Settings.
 - **The log** is `~/Library/Logs/Markha/markha.log` (Settings, Log, Show in Finder). It records what
   each sync did and why, including file and folder names. Passwords and tokens are scrubbed from it.
   Read it before you attach it anywhere.
+- **Checking for new versions:** once a day Markha asks GitHub for its latest release. The request
+  carries Markha's version number, nothing about your files or clouds. Turn it off in Settings.
 - **If your Mac folder disappears** (say, an unplugged drive), Markha stops instead of treating it as
   "you deleted everything".
+- **Files you delete stay deleted.** Now and then Markha has to compare both sides in full (after
+  some cloud errors, or when you change what's excluded). A full check copies back anything one side
+  is missing, so it would restore files you deleted on your Mac since the last sync. Markha notes
+  those first; whatever comes back unchanged goes to the Trash again and is then deleted in the cloud,
+  and a notification says how many. A file someone changed in the cloud meanwhile is kept.
 
 ## Something wrong?
 

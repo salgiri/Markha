@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod connect;
+pub mod deletions;
 pub mod engine;
 pub mod env;
 pub mod failure;
@@ -25,6 +26,7 @@ pub mod redact;
 pub mod runner;
 pub mod skipped;
 pub mod status;
+pub mod update;
 pub mod watcher;
 
 mod fsutil;

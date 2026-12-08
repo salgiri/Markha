@@ -1,25 +1,32 @@
 # Markha — rolling state
 
-## Sitrep (2026-12-06)
+## Sitrep (2026-12-08)
 
-**v2 is live since 2026-12-05 14:15Z** (`/Applications/Markha.app`, login item, universal build
-installed 2026-12-06 13:34Z) and **committed on `feat/v2`** (pushed; `main` still holds v1, merge only
-on the owner's word). Scheduled live syncs on 2026-12-06 (04:15Z, 11:44Z) were clean. v1 is stopped;
-its LaunchAgent plist, a copy of `~/.config/markha` and the bisync workdir are parked in
-`~/Library/Application Support/Markha-v1-backup-2026-12-05/`. **Rollback:** quit v2, turn off its
-login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Library/LaunchAgents/`,
-`launchctl bootstrap gui/$UID <plist>`.
+**Markha 2.1.0** (owner: "release 2.1.0 and install"): files deleted here stay deleted through a
+full re-check, listing errors retry without `--resync`, the new-version notice, quit on SIGTERM.
+Released from `main` like 2.0.0 (`scripts/package-macos.sh`, tag, dmg + sha256), installed on the
+owner's Mac in place of 2.0.0. The 35 files two re-checks restored on 2026-12-08 (one folder of the
+owner's cloud) go back to the Trash once 2.1.0 runs. Notebook: `tasks/2026-12-08-deletions-come-back/`.
 
-Ready for a first public release except the release itself: universal app (arm64 + x86_64, Intel
-half run under Rosetta), `scripts/package-macos.sh` → `dist/Markha-2.0.0.dmg`, v2 README (install +
-Gatekeeper "Open Anyway" step), log file + "Report a problem" in Settings, CI (`check.yml` on
-`macos-26`, green). No GitHub release published yet (owner's call).
-
-Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
-Settings › Notifications). Raw Mail.ru tokens from before the September fix still sit in
-`launchd.err.log` and `mailrusync.log`. Notebook: `tasks/2026-12-06-v2-release-prep/`.
+Mail.ru answers some folder listings with `file error 400` several times a day; with 2.1.0 that is a
+plain retry, not a re-check. v1 is stopped; its backup is in
+`~/Library/Application Support/Markha-v1-backup-2026-12-05/` (rollback steps in git history of this
+file). Notifications are still refused for `app.markha.Markha` on the owner's Mac (System Settings ›
+Notifications).
 
 ## Decisions
+
+- **2026-12-08 — files deleted here survive a full re-check** (owner: "deleted files keep coming
+  back; make them stay deleted, or at least ask"). Chose automatic over asking: before every
+  `--resync` the core notes files of the last good listing (`.path1.lst`, else `.path1.lst-err`,
+  only if its header matches `last_sync_epoch` ±15 min) that are gone locally, in
+  `profiles/<id>/deleted-here.json`, merged across failed attempts; after a successful re-check those
+  that came back unchanged (size, mtime ±2 s) go to the Trash (`trash` crate, NSFileManager, no
+  Finder prompt) and a normal sync follows at once to delete them in the cloud. Changed in the cloud:
+  kept. More than half the folder gone: nothing noted. One banner per occurrence.
+- **2026-12-08 — a listing error retries without `--resync`** unless rclone says "Must run --resync".
+  v1 (and v2 until now) re-checked after every Mail.ru `file error 400`, which is what restored
+  deleted files: on 2026-12-08 two re-checks brought back 35 files the owner had just deleted.
 
 - **2026-12-05 — connecting a cloud: check first, save second.** A password is checked against the
   provider on an on-the-fly remote (`:mailru:` + `RCLONE_MAILRU_*` env) before `config create`, so a
@@ -57,12 +64,27 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - 2026-12-05: the owner's logo (`logo/`) is the brand mark: app icon (v1's blue) and menu bar,
   attention variant for problems. Spec in `docs/design.md` › Brand mark.
 
+- 2026-12-06: Update notice (owner approved): daily check of GitHub `releases/latest`, on by
+  default, off in Settings. The app fetches (URLSession, no HTTP crate in the core); the core reads
+  the answer (`markha-core/src/update.rs`), opens only `github.com/salgiri/Markha/releases/` links.
+  One notification per version, plus the menu and Settings. No self-update: needs a Developer ID.
+
+- 2026-12-06: Markha 2.0.0 released publicly on GitHub (owner: "merge everything and publish"),
+  `main` = v2. Release = `scripts/package-macos.sh` from `main`, tag `vX.Y.Z`, dmg + sha256.
+
 - 2026-12-05: Yandex Disk is off the "add a cloud" list (owner: keep only clouds that sync like
   Mail.ru). rclone's bisync tests fail on `yandex` almost entirely; Google Drive, OneDrive and Box
   are fully supported, Dropbox only flags accented-name normalization. Re-add Yandex after a real
   two-way sync passes. None of the five is tested in Markha with a real account yet.
 
 ## Lessons
+
+- **rclone's session name replaces whitespace too**, not just `/` (`bilib.CanonicalPath`:
+  `[\s\\/:?*]` → `_`). `locks::session_prefix` only replaced `/`, so a folder path with a space
+  never found its own listings (first-run detection, partial-listing cleanup). Fixed 2026-12-08,
+  checked with a scratch bisync.
+- **A file restored by rclone gets the cloud's mtime and, on APFS, a birth time no later than it**,
+  so "created today" does not find restored files; their ctime (metadata change) does.
 
 - **A file is recorded as a one-off failure first and held out a moment later.** v1's `addSkipped`
   counted only brand-new paths as fresh, so name recovery saw "no progress" and gave up instead of
@@ -88,6 +110,14 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 - **Swift 6.3.3 (Xcode 26.6, GitHub's macos-26 default) crashes in IRGen on a method reference
   passed as a `(Bool)` closure** (`Binding(set: setOpenAtLogin)`); Swift 6.4 compiles it. Use a
   plain closure. CI builds with the older compiler, so it catches what a local build can't.
+- **A crashed or killed Markha leaves no running rclone** (tested 2026-12-06 with SIGKILL mid-sync):
+  rclone dies of SIGPIPE at its next stderr write (stats every 2 s). It leaves a dead-pid lock
+  (swept before the next run) and `.lst-new` files, which `--recover` handles: the next plain run
+  succeeded. No process reaping needed. SIGTERM is Quit since then (`quitOnSIGTERM`).
+- **Never call `NSApp.terminate` from inside a main-queue block** (a DispatchSource handler) when
+  `applicationShouldTerminate` returns `.terminateLater` and finishes on the MainActor: the main
+  queue is busy running that block, so the reply never comes and the app hangs. Go through
+  `RunLoop.main.perform`.
 - **`tracing` with no subscriber is silence.** v2 ran a day writing its engine events nowhere; the
   log now starts before the engine (`start_log`), so even a failed start is on record.
 - **zsh's `log` builtin shadows `/usr/bin/log`**; call it by full path. LaunchServices does not index
@@ -118,11 +148,10 @@ Settings › Notifications). Raw Mail.ru tokens from before the September fix st
 
 ## Next up
 
-1. Watch v2's live syncs a few more days (2026-12-06: scheduled runs at 04:15Z and 11:44Z were clean,
-   no `-err` listings); then delete the v1 backup folder and v1's raw-token logs.
-2. Owner's design references → `docs/design.md` → design pass on the Mac app.
-3. Owner rotates the Mail.ru app password through v2's change-password; scrub raw tokens from the
-   two old logs.
-4. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
-5. With the owner's go: merge `feat/v2` into `main` and publish the 2.0.0 release (dmg + sha256).
+1. Release 2.1.0 (owner's go): copies of 2.0.0 have no update notice, so they never hear of later
+   versions. The sooner it ships, the fewer people stay stuck on 2.0.0.
+2. Watch v2's live syncs a few more days; then delete the v1 backup folder.
+3. Owner's design references → `docs/design.md` → design pass; then `scripts/screenshots-macos.sh`.
+4. Owner rotates the Mail.ru app password through v2's change-password.
+5. Test Google Drive, Dropbox, OneDrive, Box sign-in + sync with real accounts (needs the owner).
 6. The Windows app on the same core.

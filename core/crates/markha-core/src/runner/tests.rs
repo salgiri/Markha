@@ -14,11 +14,13 @@ use crate::config::Profile;
 use crate::env::{Env, find_rclone};
 use crate::fsutil::now_epoch;
 use crate::names;
-use crate::status::{Event, Snapshot, SyncStatus};
+use crate::status::{Event, NotificationKind, Snapshot, SyncStatus};
 use crate::testutil::{FakeRclone, fast_timing};
 
 const OFFLINE: &str = r#"{"level":"error","msg":"Bisync critical error: march failed: Post \"https://cloud.mail.ru/api/m1/folder?access_token=SECRET\": dial tcp: lookup cloud.mail.ru: no such host"}"#;
 const MARCH_FAILED: &str = r#"{"level":"error","msg":"Bisync critical error: march failed with 3 error(s): first error: error reading destination directory: file error 400 ()"}"#;
+const MUST_RESYNC: &str = r#"{"level":"error","msg":"Bisync critical error: march failed with 1 error(s): first error: error reading destination directory: file error 400 ()"}
+{"level":"error","msg":"Bisync aborted. Must run --resync to recover."}"#;
 const LOCKED: &str = r#"{"level":"error","msg":"Bisync critical error: prior lock file found: /w/x.lck"}"#;
 
 struct Rig {
@@ -120,7 +122,7 @@ async fn offline_cools_off_drops_automatic_requests_then_retries() {
 }
 
 #[tokio::test]
-async fn transient_errors_retry_with_recheck_then_back_off() {
+async fn transient_errors_retry_without_recheck_then_back_off() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let fake = FakeRclone::new(tmp.path());
     fake.script("default", 7, MARCH_FAILED);
@@ -130,8 +132,55 @@ async fn transient_errors_retry_with_recheck_then_back_off() {
     assert_eq!(snap.status, SyncStatus::Error("The cloud returned errors (error 400).".into()));
     let calls = fake.calls();
     assert_eq!(calls.len(), 4, "one run and three bounded retries: {calls:?}");
+    // A re-check would bring back files deleted here; bisync said a plain
+    // retry is safe.
+    assert!(calls.iter().all(|c| !c.contains("--resync")), "{calls:?}");
+    rig.handle.stop().await;
+}
+
+#[tokio::test]
+async fn transient_errors_recheck_only_when_bisync_demands_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fake = FakeRclone::new(tmp.path());
+    fake.script("run1", 7, MUST_RESYNC).script("default", 0, "");
+    let rig = rig_with(fake.path(), |_, p| p.last_sync_epoch = now_epoch() - 10.0);
+    rig.handle.send(Command::SyncNow { resync: false });
+    wait_for(&rig.handle, "recovery", |s| s.status == SyncStatus::Idle && fake.calls().len() == 2).await;
+    let calls = fake.calls();
     assert!(!calls[0].contains("--resync"));
-    assert!(calls[1..].iter().all(|c| c.contains("--resync --resync-mode newer")));
+    assert!(calls[1].contains("--resync --resync-mode newer"), "{calls:?}");
+    rig.handle.stop().await;
+}
+
+#[tokio::test]
+async fn a_recheck_does_not_bring_back_files_deleted_here() {
+    let Some(rclone) = find_rclone() else {
+        eprintln!("rclone not installed; skipping");
+        return;
+    };
+    let mut rig = rig_with(rclone, |root, _| {
+        std::fs::create_dir_all(root.join("remote")).expect("mkdir remote");
+        for name in ["one.txt", "two.txt", "three.txt", "gone.txt"] {
+            std::fs::write(root.join("local").join(name), name).expect("write");
+        }
+    });
+    rig.handle.send(Command::SyncNow { resync: false });
+    assert_eq!(rig.finish_run().await.status, SyncStatus::Idle);
+    assert!(rig.root.join("remote/gone.txt").exists());
+
+    std::fs::remove_file(rig.root.join("local/gone.txt")).expect("delete here");
+    rig.handle.send(Command::SyncNow { resync: true });
+    let snap = rig.finish_run().await;
+    assert_eq!(snap.status, SyncStatus::Syncing, "a normal sync follows right away");
+    assert!(!rig.root.join("local/gone.txt").exists(), "the re-check's copy went to the Trash again");
+    assert!(rig.root.join("Trash/gone.txt").exists());
+    let told =
+        rig.seen.iter().any(|e| matches!(e, Event::Notify(n) if n.kind == NotificationKind::DeletionsKept));
+    assert!(told, "the person is told what Markha did");
+
+    assert_eq!(rig.finish_run().await.status, SyncStatus::Idle);
+    assert!(!rig.root.join("remote/gone.txt").exists(), "the next sync deletes it in the cloud too");
+    assert!(rig.root.join("remote/one.txt").exists() && rig.root.join("local/one.txt").exists());
     rig.handle.stop().await;
 }
 

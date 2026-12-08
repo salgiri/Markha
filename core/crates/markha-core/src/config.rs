@@ -111,6 +111,12 @@ impl Profile {
         env.profile_dir(&self.id).join("skipped.json")
     }
 
+    /// Files deleted on this computer since the last good sync, noted before
+    /// a full re-check (`deletions`).
+    pub fn deleted_here_path(&self, env: &Env) -> PathBuf {
+        env.profile_dir(&self.id).join("deleted-here.json")
+    }
+
     /// v1's paths-only quarantine list, migrated into `skipped.json`.
     pub fn legacy_quarantine_path(&self, env: &Env) -> PathBuf {
         env.profile_dir(&self.id).join("quarantine.txt")

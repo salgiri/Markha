@@ -15,11 +15,11 @@ use crate::config::Profile;
 use crate::env::{Env, is_executable};
 use crate::failure::SyncFailure;
 use crate::fsutil::now_epoch;
-use crate::locks;
 use crate::notify::NotifyPolicy;
 use crate::rclone::{Ended, RunOutcome, Stats};
 use crate::skipped::{self, SkippedFile};
 use crate::status::{Event, Progress, Snapshot, SyncStatus};
+use crate::{deletions, locks};
 
 pub(super) struct Running {
     pub(super) cancel: CancellationToken,
@@ -301,7 +301,12 @@ impl Runner {
                 self.fail(SyncFailure::TimedOut);
             }
             Ended::FailedToStart(m) => self.fail(SyncFailure::Other(format!("Couldn't start the sync: {m}"))),
-            Ended::Exited(0) => self.succeed(),
+            Ended::Exited(0) => {
+                self.succeed();
+                if was_resync {
+                    self.keep_deletions().await;
+                }
+            }
             Ended::Exited(code) => {
                 let code = *code;
                 self.record_file_failures(&outcome);
@@ -340,6 +345,21 @@ impl Runner {
         // Only after a clean run may the interface say "everything else is
         // up to date".
         self.set_status(if held > 0 { SyncStatus::Blocked(held) } else { SyncStatus::Idle });
+    }
+
+    /// A re-check brings back what was deleted here since the last sync; send
+    /// it to the Trash again and sync right away, so the cloud deletes it too.
+    async fn keep_deletions(&mut self) {
+        let (env, profile) = (self.env.clone(), self.profile.clone());
+        let returned =
+            match tokio::task::spawn_blocking(move || deletions::trash_returned(&env, &profile)).await {
+                Ok(r) => r,
+                Err(e) => return tracing::error!(error = %e, "keeping deletions crashed"),
+            };
+        if let Some(n) = deletions::notification(&self.profile, &returned) {
+            self.emit(Event::Notify(n));
+            self.follow_up(false);
+        }
     }
 
     /// The single exit for every failure: count it, schedule the cool-off and

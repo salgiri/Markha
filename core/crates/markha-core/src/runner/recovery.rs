@@ -59,7 +59,7 @@ impl Runner {
             }
         }
         if text.is_transient() {
-            return self.handle_transient(outcome);
+            return self.handle_transient(outcome, text.demands_resync());
         }
         if text.is_baseline_lost(code) {
             self.needs_resync = true;
@@ -84,8 +84,11 @@ impl Runner {
     }
 
     /// Provider errors while listing: retry after 20 s, 40 s, 60 s, then the
-    /// cool-off. A failed listing is incomplete, so recovery re-checks fully.
-    fn handle_transient(&mut self, outcome: &RunOutcome) {
+    /// cool-off. bisync aborts before changing anything and, with
+    /// `--resilient`, says whether a plain retry is safe; only when it demands
+    /// a re-check does the retry become one. v1 re-checked after every such
+    /// error, and each re-check brought back files deleted here.
+    fn handle_transient(&mut self, outcome: &RunOutcome, demands_resync: bool) {
         let detail = api_error_summary(&outcome.error_lines).unwrap_or_else(|| "listing errors".into());
         let reason = SyncFailure::RemoteApi(detail);
         let signature = reason.signature();
@@ -94,7 +97,7 @@ impl Runner {
             self.last_failure_signature = signature;
         }
         self.transient_retries += 1;
-        self.needs_resync = true;
+        self.needs_resync |= demands_resync;
         let attempt = self.transient_retries;
         if attempt > MAX_TRANSIENT_RETRIES {
             tracing::error!(profile = %self.profile.id, "provider errors persisted; backing off");
@@ -102,7 +105,7 @@ impl Runner {
         }
         let delay = self.timing.transient_step * attempt;
         tracing::warn!(profile = %self.profile.id, attempt, delay_s = delay.as_secs(), "provider errors; retrying");
-        self.followup = Some((Instant::now() + delay, true));
+        self.followup = Some((Instant::now() + delay, self.needs_resync));
         self.set_status(SyncStatus::Syncing);
     }
 
@@ -150,7 +153,7 @@ impl Runner {
     }
 
     /// Run again right away (still bounded by the caller's own counter).
-    fn follow_up(&mut self, resync: bool) {
+    pub(super) fn follow_up(&mut self, resync: bool) {
         self.followup = Some((Instant::now(), resync));
         self.set_status(SyncStatus::Syncing);
         self.publish();

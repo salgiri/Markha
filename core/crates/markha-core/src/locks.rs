@@ -55,15 +55,25 @@ fn is_stale(path: &Path) -> bool {
     chrono::DateTime::parse_from_rfc3339(&lock.time_expires).map(|t| t < chrono::Utc::now()).unwrap_or(false)
 }
 
-/// rclone names session files after both paths, separators replaced by `_`
-/// and the two sides joined by `..`: `/Users/me/Cloud` → `Users_me_Cloud..`.
-/// Verified against the live workdir on macOS; Windows naming is unverified.
+/// rclone names session files after both paths and joins the two sides with
+/// `..`: `/Users/me/My Cloud` → `Users_me_My_Cloud..`. Verified against the
+/// live workdir and a scratch run with a space in the path; Windows naming is
+/// unverified.
 pub fn session_prefix(local_path: &str) -> String {
-    let trimmed = local_path.trim_start_matches('/');
-    if trimmed.is_empty() {
+    let name = canonical(local_path);
+    if name.is_empty() {
         return String::new();
     }
-    format!("{}..", trimmed.replace('/', "_"))
+    format!("{name}..")
+}
+
+/// rclone's `bilib.CanonicalPath`: separators trimmed from both ends, then
+/// whitespace, slashes, `:`, `?` and `*` each replaced by `_`.
+pub fn canonical(path: &str) -> String {
+    path.trim_matches(['/', '\\'])
+        .chars()
+        .map(|c| if c.is_whitespace() || matches!(c, '/' | '\\' | ':' | '?' | '*') { '_' } else { c })
+        .collect()
 }
 
 /// Whether bisync has listings for this folder's session. Without them a
@@ -126,6 +136,15 @@ mod tests {
         assert_eq!(sweep_dead_locks(dir.path()), 3);
         assert!(dir.path().join("live.lck").exists(), "a live PID is never touched, even past its lease");
         assert!(dir.path().join("other.txt").exists());
+    }
+
+    #[test]
+    fn session_names_follow_rclone() {
+        assert_eq!(session_prefix("/Users/me/Cloud"), "Users_me_Cloud..");
+        assert_eq!(session_prefix("/Users/me/My Cloud/"), "Users_me_My_Cloud..");
+        assert_eq!(canonical(":local:/tmp/re mote"), "_local__tmp_re_mote");
+        assert_eq!(canonical("mail:/"), "mail_");
+        assert_eq!(session_prefix("/"), "");
     }
 
     #[test]

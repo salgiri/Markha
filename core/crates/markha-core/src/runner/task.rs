@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::Profile;
 use crate::env::Env;
 use crate::rclone::{self, BisyncOptions, Ended, RunOutcome, Stats};
-use crate::{filters, names};
+use crate::{deletions, filters, names};
 
 pub(super) struct RunTask {
     pub env: Env,
@@ -25,7 +25,8 @@ impl RunTask {
         let prep_env = env.clone();
         let prep_profile = profile.clone();
         let prepared =
-            tokio::task::spawn_blocking(move || prepare(&prep_env, &prep_profile, &quarantined)).await;
+            tokio::task::spawn_blocking(move || prepare(&prep_env, &prep_profile, &quarantined, resync))
+                .await;
         match prepared {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return failed(format!("could not prepare the folder: {e}")),
@@ -53,10 +54,14 @@ fn failed(message: String) -> RunOutcome {
 
 /// Before every run: repair decomposed names up front (the most common cause
 /// of a wedged bisync, fixed for the price of one walk), and write the filters
-/// file if its content changed.
-fn prepare(env: &Env, profile: &Profile, quarantined: &[String]) -> std::io::Result<()> {
+/// file if its content changed. Before a re-check, note what was deleted here
+/// since the last sync, so the re-check can't bring it back for good.
+fn prepare(env: &Env, profile: &Profile, quarantined: &[String], resync: bool) -> std::io::Result<()> {
     names::normalize_tree(Path::new(&profile.local_path));
     let content = filters::render(profile, quarantined);
     filters::write_if_changed(&profile.filters_path(env), &content)?;
+    if resync {
+        deletions::note_before_recheck(env, profile);
+    }
     Ok(())
 }

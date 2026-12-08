@@ -66,6 +66,7 @@ enum MenuBarArt {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openedByPerson = true
+    private var sigterm: DispatchSourceSignal?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppLog.start()
@@ -76,8 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        quitOnSIGTERM()
         Notifications.shared.setUp()
         EngineStore.shared.start()
+        Updates.shared.start()
         LoginItem.enableOnFirstLaunch()
         if openedByPerson { EngineStore.shared.showMainWindow(nil) }
     }
@@ -97,6 +100,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// `kill` and uninstall scripts send SIGTERM, whose default ends Markha on the spot and leaves its
+    /// rclone running on. Treated as Quit instead, so syncs stop cleanly first.
+    private func quitOnSIGTERM() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            AppLog.note("SIGTERM received; quitting")
+            // Not from inside this main-queue block: Quit waits for the syncs to stop, and that
+            // wait needs the main queue, so calling it here would hang for good.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
+        }
+        source.resume()
+        sigterm = source
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

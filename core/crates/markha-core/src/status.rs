@@ -70,4 +70,6 @@ pub enum NotificationKind {
     NeedsResync,
     FilesSkipped,
     Recovered,
+    /// Files deleted here came back in a full check and went to the Trash again.
+    DeletionsKept,
 }
