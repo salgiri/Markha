@@ -36,7 +36,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = alert.title
         content.body = alert.body
-        content.threadIdentifier = alert.cloudId
+        // Its own thread: the "syncing again" banner clears the cloud's problem
+        // banners, and this one reports something done, not a problem.
+        content.threadIdentifier = alert.kind == .deletionsKept ? "\(alert.cloudId).deletions" : alert.cloudId
         content.userInfo = ["cloudId": alert.cloudId]
         if alert.kind != .recovered { content.sound = .default }
         let request = UNNotificationRequest(identifier: alert.key, content: content, trigger: nil)

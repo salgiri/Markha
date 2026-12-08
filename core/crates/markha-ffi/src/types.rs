@@ -94,6 +94,8 @@ pub enum AlertKind {
     NeedsRecheck,
     FilesSkipped,
     Recovered,
+    /// Files deleted here came back in a full check; Markha trashed them again.
+    DeletionsKept,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -221,6 +223,7 @@ impl From<Notification> for CloudAlert {
                 NotificationKind::NeedsResync => AlertKind::NeedsRecheck,
                 NotificationKind::FilesSkipped => AlertKind::FilesSkipped,
                 NotificationKind::Recovered => AlertKind::Recovered,
+                NotificationKind::DeletionsKept => AlertKind::DeletionsKept,
             },
         }
     }

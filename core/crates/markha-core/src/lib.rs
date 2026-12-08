@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod connect;
+pub mod deletions;
 pub mod engine;
 pub mod env;
 pub mod failure;

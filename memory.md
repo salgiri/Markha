@@ -21,6 +21,18 @@ were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
 
 ## Decisions
 
+- **2026-12-08 — files deleted here survive a full re-check** (owner: "deleted files keep coming
+  back; make them stay deleted, or at least ask"). Chose automatic over asking: before every
+  `--resync` the core notes files of the last good listing (`.path1.lst`, else `.path1.lst-err`,
+  only if its header matches `last_sync_epoch` ±15 min) that are gone locally, in
+  `profiles/<id>/deleted-here.json`, merged across failed attempts; after a successful re-check those
+  that came back unchanged (size, mtime ±2 s) go to the Trash (`trash` crate, NSFileManager, no
+  Finder prompt) and a normal sync follows at once to delete them in the cloud. Changed in the cloud:
+  kept. More than half the folder gone: nothing noted. One banner per occurrence.
+- **2026-12-08 — a listing error retries without `--resync`** unless rclone says "Must run --resync".
+  v1 (and v2 until now) re-checked after every Mail.ru `file error 400`, which is what restored
+  deleted files: on 2026-12-08 two re-checks brought back 35 files the owner had just deleted.
+
 - **2026-12-05 — connecting a cloud: check first, save second.** A password is checked against the
   provider on an on-the-fly remote (`:mailru:` + `RCLONE_MAILRU_*` env) before `config create`, so a
   refusal leaves nothing behind; a new password replaces the old only once accepted. Browser
@@ -71,6 +83,13 @@ were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
   two-way sync passes. None of the five is tested in Markha with a real account yet.
 
 ## Lessons
+
+- **rclone's session name replaces whitespace too**, not just `/` (`bilib.CanonicalPath`:
+  `[\s\\/:?*]` → `_`). `locks::session_prefix` only replaced `/`, so a folder path with a space
+  never found its own listings (first-run detection, partial-listing cleanup). Fixed 2026-12-08,
+  checked with a scratch bisync.
+- **A file restored by rclone gets the cloud's mtime and, on APFS, a birth time no later than it**,
+  so "created today" does not find restored files; their ctime (metadata change) does.
 
 - **A file is recorded as a one-off failure first and held out a moment later.** v1's `addSkipped`
   counted only brand-new paths as fresh, so name recovery saw "no progress" and gave up instead of

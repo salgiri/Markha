@@ -134,6 +134,11 @@ Markha can't update itself: that also needs the paid developer account.
   carries Markha's version number, nothing about your files or clouds. Turn it off in Settings.
 - **If your Mac folder disappears** (say, an unplugged drive), Markha stops instead of treating it as
   "you deleted everything".
+- **Files you delete stay deleted.** Now and then Markha has to compare both sides in full (after
+  some cloud errors, or when you change what's excluded). A full check copies back anything one side
+  is missing, so it would restore files you deleted on your Mac since the last sync. Markha notes
+  those first; whatever comes back unchanged goes to the Trash again and is then deleted in the cloud,
+  and a notification says how many. A file someone changed in the cloud meanwhile is kept.
 
 ## Something wrong?
 

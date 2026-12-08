@@ -60,7 +60,7 @@ v2:
 
 | Path | Holds |
 |---|---|
-| `core/crates/markha-core/` | the engine: runner actor per cloud, `engine/` manager, watcher, instance lock, `connect/` (providers, sign-in, password change) |
+| `core/crates/markha-core/` | the engine: runner actor per cloud, `engine/` manager, watcher, instance lock, `connect/` (providers, sign-in, password change), `deletions/` (files deleted here survive a full re-check: noted before, trashed again after) |
 | `core/crates/markha-cli/` | `check` (read-only look at the live setup), `sync-once` (one supervised sync, no window) |
 | `core/crates/markha-ffi/` | UniFFI bridge the native apps link (`MarkhaEngine` + `EngineObserver`) |
 | `apps/macos/` | Mac app (SwiftPM, macOS 26): `Sources/Markha/` views + `EngineStore`, `Resources/` Info.plist + icon; `Generated/`, `.build/`, `build/` are build output, `Smoke/` the Swift end-to-end check |
@@ -83,7 +83,7 @@ v1:
 | `app/Sources/Markha/UI/` | SwiftUI views, `Theme` is the single source of status → words/symbol/color |
 | `app/scripts/build.sh` | builds + ad-hoc-signs `app/build/Markha.app` (signing is required for notifications) |
 | `app/scripts/install-launchagent.sh` | installs the KeepAlive LaunchAgent |
-| `~/.config/markha/` | `config.json` (all profiles) + `profiles/<id>/{filters.txt,skipped.json}` |
+| `~/.config/markha/` | `config.json` (all profiles) + `profiles/<id>/{filters.txt,skipped.json,deleted-here.json}` (the last is only there between a re-check's start and its success) |
 | `~/Library/Logs/Markha/markha.log` | rotating app log |
 
 ## Rules
