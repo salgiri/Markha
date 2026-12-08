@@ -1,23 +1,18 @@
 # Markha — rolling state
 
-## Sitrep (2026-12-06, evening)
+## Sitrep (2026-12-08)
 
-**Markha 2.0.0 is public.** PR #1 merged `feat/v2` into `main` (53286d3); release `v2.0.0` carries
-`Markha-2.0.0.dmg` (universal, ad-hoc signed, rclone 1.74.2 inside) and its SHA-256. The README shows
-the icon and screenshots (light and dark) from `scripts/screenshots-macos.sh`. CI green on
-`macos-26`. Follow-up work goes on `feat/v2` (fast-forwarded to `main`), then a PR.
+**Markha 2.1.0** (owner: "release 2.1.0 and install"): files deleted here stay deleted through a
+full re-check, listing errors retry without `--resync`, the new-version notice, quit on SIGTERM.
+Released from `main` like 2.0.0 (`scripts/package-macos.sh`, tag, dmg + sha256), installed on the
+owner's Mac in place of 2.0.0. The 35 files two re-checks restored on 2026-12-08 (one folder of the
+owner's cloud) go back to the Trash once 2.1.0 runs. Notebook: `tasks/2026-12-08-deletions-come-back/`.
 
-The owner's Mac runs the release build (`/Applications/Markha.app`, installed 14:07Z); scheduled
-syncs since the cut-over have been clean. v1 is stopped; its LaunchAgent plist, a copy of
-`~/.config/markha` and the bisync workdir are parked in
-`~/Library/Application Support/Markha-v1-backup-2026-12-05/`. **Rollback:** quit v2, turn off its
-login item, rebuild v1 (`app/scripts/build.sh`), move the plist back to `~/Library/LaunchAgents/`,
-`launchctl bootstrap gui/$UID <plist>`.
-
-Owner's Mac: notifications still refused for `app.markha.Markha` (owner must allow in System
-Settings › Notifications). The raw Mail.ru tokens in v1's `launchd.err.log` and `mailrusync.log`
-were scrubbed on 2026-12-06 (8 values, by `redact.rs`'s rules). Notebook:
-`tasks/2026-12-06-v2-release-prep/`.
+Mail.ru answers some folder listings with `file error 400` several times a day; with 2.1.0 that is a
+plain retry, not a re-check. v1 is stopped; its backup is in
+`~/Library/Application Support/Markha-v1-backup-2026-12-05/` (rollback steps in git history of this
+file). Notifications are still refused for `app.markha.Markha` on the owner's Mac (System Settings ›
+Notifications).
 
 ## Decisions
 
